@@ -1,0 +1,809 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using RetroAmp.Core;
+
+namespace RetroAmp.App.Ui;
+
+/// <summary>
+/// The complete player deck, ported from the Android reference's RetroAmpScreen: title strip, LCD,
+/// visualiser, seek, transport, toggles, playlist, bottom bar and the compact player variant.
+/// Layout switches the same way as the original (wide / tall / compact), and the visualiser can be
+/// expanded to fill the window.
+/// </summary>
+public sealed class DeckView : Panel
+{
+    public PlaybackController Engine { get; }
+    public MainViewModel Vm { get; }
+    public event Action<string?>? TitleChanged;
+
+    /// <summary>Set by the host window (file dialogs).</summary>
+    public Action? OpenFiles { get; set; }
+    public Action? OpenFolder { get; set; }
+
+    private readonly KeyboardShortcuts _shortcuts;
+    private readonly DispatcherTimer _ticker;
+    private long _tickerValue;
+
+    // Components (created once, re-arranged per layout like the Compose original).
+    private readonly TitleStrip _title = new();
+    private readonly LcdDisplay _lcd;
+    private readonly VisualizerPanel _vis;
+    private readonly RetroSlider _seek;
+    private readonly RetroButton _btnPrev;
+    private readonly RetroButton _btnPlay;
+    private readonly RetroButton _btnStop;
+    private readonly RetroButton _btnNext;
+    private readonly RetroButton _btnEject;
+    private readonly TransportGlyph _playGlyph = new();
+    private readonly RetroButton _btnShuffle;
+    private readonly RetroButton _btnRepeat;
+    private readonly PlaylistView _playlist;
+    private readonly RetroButton _btnAddFile;
+    private readonly RetroButton _btnAddFolder;
+    private readonly RetroButton _btnRemove;
+    private readonly RetroButton _btnClear;
+    private readonly RetroSlider _volume;
+    private readonly RetroButton _btnList;
+    private readonly RetroButton _btnShuffleC;
+    private readonly RetroButton _btnRepeatC;
+    private readonly RetroButton _btnVisC;
+    private readonly RetroButton _btnMenu;
+    private readonly RetroButton _btnVisPrev;
+    private readonly RetroButton _btnVisNext;
+    private readonly RetroButton _btnVisClose;
+    private readonly TextBlock _visName = new();
+    private readonly Border _visNameField;
+    private readonly RetroButton _btnVisMode;
+    private readonly PanelGlyph _volumeIcon = new() { Icon = PanelIcon.Volume, GlyphColor = RetroColors.Text, Width = 14, Height = 11 };
+    private readonly ContextMenuOverlay _menu = new();
+
+    private bool _visExpanded;
+    private bool _showList;
+
+    public DeckView(PlaybackController engine, MainViewModel vm)
+    {
+        Engine = engine;
+        Vm = vm;
+        _shortcuts = new KeyboardShortcuts(vm, () => OpenFiles?.Invoke(), () => OpenFolder?.Invoke());
+        ClipToBounds = true;
+
+        _lcd = new LcdDisplay
+        {
+            Engine = engine,
+            Ticker = () => _tickerValue,
+            OnWheelVolume = delta => engine.ChangeVolume((float)delta),
+        };
+        _vis = new VisualizerPanel { OnTap = ToggleVisExpanded };
+
+        _seek = new RetroSlider
+        {
+            Fill = RetroColors.Brush(RetroColors.SeekFill),
+            ValueFunc = () =>
+            {
+                long pos = engine.PositionMs();
+                long? total = engine.DurationMs();
+                return total is > 0 ? (float)(pos / (double)total.Value) : 0f;
+            },
+            OnScrub = f => engine.SeekMessage(f),
+            OnCommit = f => engine.SeekToFraction(f),
+        };
+
+        _btnPrev = MakeButton(() => engine.Prev());
+        _btnPrev.ContentControl = new TransportGlyph { Icon = TransportIcon.Prev };
+        _btnPlay = MakeButton(() =>
+        {
+            if (!engine.PlayPressed(Vm.FocusIndex())) OpenFiles?.Invoke();
+        }, accent: RetroColors.Brush(RetroColors.Amber));
+        _btnPlay.ContentControl = _playGlyph;
+        _btnStop = MakeButton(() => engine.Stop());
+        _btnStop.ContentControl = new TransportGlyph { Icon = TransportIcon.Stop };
+        _btnNext = MakeButton(() => engine.Next(false));
+        _btnNext.ContentControl = new TransportGlyph { Icon = TransportIcon.Next };
+        _btnEject = MakeButton(() => OpenFiles?.Invoke());
+        _btnEject.ContentControl = new TransportGlyph { Icon = TransportIcon.Eject };
+
+        _btnShuffle = MakeButton(() => engine.ToggleShuffle(), toggle: true, visual: Dims.ButtonVisual);
+        _btnShuffle.ContentControl = Label(Strings.BtnShuffle, Dims.LabelSize);
+        _btnRepeat = MakeButton(() => engine.ToggleRepeat(), toggle: true, visual: Dims.ButtonVisual);
+        _btnRepeat.ContentControl = Label(Strings.BtnRepeat, Dims.LabelSize);
+
+        _playlist = new PlaylistView { Vm = vm };
+        _playlist.ContextMenuRequested += OpenMenu;
+        vm.SelectionChanged += () =>
+        {
+            _playlist.InvalidateVisual();
+            if (vm.Cursor != null) _playlist.ScrollToIndex(IndexOf(vm.Cursor));
+        };
+
+        _btnAddFile = MakeButton(() => OpenFiles?.Invoke(), visual: Dims.ButtonVisual);
+        _btnAddFile.ContentControl = Label(Strings.BtnAddFile);
+        _btnAddFolder = MakeButton(() => OpenFolder?.Invoke(), visual: Dims.ButtonVisual);
+        _btnAddFolder.ContentControl = Label(Strings.BtnAddFolder);
+        _btnRemove = MakeButton(() => Vm.RemoveSelected(), visual: Dims.ButtonVisual);
+        _btnRemove.ContentControl = Label(Strings.BtnRemove);
+        _btnClear = MakeButton(() => Vm.ClearPlaylist(), visual: Dims.ButtonVisual);
+        _btnClear.ContentControl = Label(Strings.BtnClear);
+
+        _volume = new RetroSlider
+        {
+            Fill = RetroColors.Brush(RetroColors.VolumeFill),
+            ValueFunc = () => engine.State.Volume,
+            OnScrub = f => engine.SetVolume(f, true),
+            OnCommit = f => engine.SetVolume(f, true),
+        };
+
+        _btnList = MakeButton(() => { _showList = !_showList; InvalidateVisual(); }, toggle: true, visual: Dims.ButtonVisual);
+        _btnList.ContentControl = GlyphText(PanelIcon.List, Strings.BtnPlaylist);
+        _btnShuffleC = MakeButton(() => engine.ToggleShuffle(), toggle: true, visual: Dims.ButtonVisual);
+        _btnShuffleC.ContentControl = new PanelGlyph { Icon = PanelIcon.Shuffle, Width = 13, Height = 11 };
+        _btnRepeatC = MakeButton(() => engine.ToggleRepeat(), toggle: true, visual: Dims.ButtonVisual);
+        _btnRepeatC.ContentControl = new PanelGlyph { Icon = PanelIcon.Repeat, Width = 13, Height = 11 };
+        _btnVisC = MakeButton(ToggleVisExpanded, toggle: true, accent: RetroColors.Brush(RetroColors.Cyan), visual: Dims.ButtonVisual);
+        _btnVisC.ContentControl = new PanelGlyph { Icon = PanelIcon.Vis, Width = 12, Height = 11 };
+        _btnMenu = MakeButton(() => OpenMenu(-1, new Point(Bounds.Width - 60, 40)), visual: Dims.ButtonVisual);
+        _btnMenu.ContentControl = new PanelGlyph { Icon = PanelIcon.Menu, Width = 11, Height = 11 };
+
+        _btnVisPrev = MakeButton(() => engine.CycleVisMode(), visual: Dims.ButtonVisual);
+        _btnVisPrev.ContentControl = new PanelGlyph { Icon = PanelIcon.Left, Width = 9, Height = 11 };
+        _btnVisNext = MakeButton(engine.CycleVisMode, visual: Dims.ButtonVisual);
+        _btnVisNext.ContentControl = new PanelGlyph { Icon = PanelIcon.Right, Width = 9, Height = 11 };
+        _btnVisClose = MakeButton(ToggleVisExpanded, visual: Dims.ButtonVisual);
+        _btnVisClose.ContentControl = new PanelGlyph { Icon = PanelIcon.Close, Width = 10, Height = 10 };
+        _btnVisMode = MakeButton(engine.CycleVisMode, visual: Dims.ButtonVisual);
+        _btnVisMode.ContentControl = Label("MODUS", 9);
+        _visName.Text = Strings.VisModes[0];
+        _visName.FontSize = 11;
+        _visName.FontFamily = new FontFamily("Consolas");
+        _visName.FontWeight = FontWeight.Bold;
+        _visName.Foreground = RetroColors.Brush(RetroColors.Lcd);
+        _visName.HorizontalAlignment = HorizontalAlignment.Center;
+        _visName.VerticalAlignment = VerticalAlignment.Center;
+        _visNameField = new Border
+        {
+            CornerRadius = new CornerRadius(5),
+            Background = RetroColors.Brush(Color.Parse("#07130B")),
+            BorderBrush = RetroColors.Brush(RetroColors.Lcd, 0.12),
+            BorderThickness = new Thickness(1),
+            Child = _visName,
+        };
+
+        AddChildren();
+
+        _ticker = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        _ticker.Tick += (_, _) =>
+        {
+            _tickerValue = Environment.TickCount64;
+            _lcd.InvalidateVisual();
+        };
+
+        engine.StateChanged += OnEngineStateChanged;
+        engine.NowPlayingChanged += OnNowPlayingChanged;
+        OnEngineStateChanged(engine.State);
+    }
+
+    private void AddChildren()
+    {
+        Children.Add(_title);
+        Children.Add(_lcd);
+        Children.Add(_vis);
+        Children.Add(_seek);
+        foreach (var b in new[] { _btnPrev, _btnPlay, _btnStop, _btnNext, _btnEject, _btnShuffle, _btnRepeat })
+            Children.Add(b);
+        Children.Add(_playlist);
+        foreach (var b in new[] { _btnAddFile, _btnAddFolder, _btnRemove, _btnClear, _btnList, _btnShuffleC, _btnRepeatC, _btnVisC, _btnMenu, _btnVisPrev, _btnVisNext, _btnVisClose, _btnVisMode })
+            Children.Add(b);
+        Children.Add(_volume);
+        Children.Add(_volumeIcon);
+        Children.Add(_visNameField);
+        Children.Add(_menu); // last: the context menu draws on top
+    }
+
+    private static RetroButton MakeButton(Action onClick, bool toggle = false, IBrush? accent = null, double visual = Dims.TransportVisual)
+    {
+        var b = new RetroButton { VisualHeight = visual, IsToggle = toggle };
+        if (accent != null) b.Accent = accent;
+        b.Clicked += onClick;
+        return b;
+    }
+
+    private static TextBlock Label(string text, double size = Dims.LabelSize) => new()
+    {
+        Text = text,
+        FontSize = size,
+        FontWeight = FontWeight.SemiBold,
+        FontFamily = new FontFamily("Segoe UI"),
+        Foreground = RetroColors.Brush(RetroColors.Text),
+        TextAlignment = TextAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+
+    private static StackPanel GlyphText(PanelIcon icon, string text)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
+        sp.Children.Add(new PanelGlyph { Icon = icon, GlyphColor = RetroColors.Text, Width = 12, Height = 10, VerticalAlignment = VerticalAlignment.Center });
+        sp.Children.Add(new TextBlock
+        {
+            Text = text,
+            FontSize = Dims.LabelSize,
+            FontWeight = FontWeight.SemiBold,
+            FontFamily = new FontFamily("Segoe UI"),
+            Foreground = RetroColors.Brush(RetroColors.Text),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        return sp;
+    }
+
+    private int IndexOf(long? id)
+    {
+        if (id == null) return -1;
+        var tracks = Engine.State.Tracks;
+        for (int i = 0; i < tracks.Count; i++) if (tracks[i].Id == id) return i;
+        return -1;
+    }
+
+    private void ToggleVisExpanded()
+    {
+        _visExpanded = !_visExpanded;
+        InvalidateVisual();
+        SyncState();
+    }
+
+    private void OnEngineStateChanged(EngineState state)
+    {
+        _tickerValue = Environment.TickCount64;
+        SyncState();
+        // Ticker rate mirrors the original: fast while playing or when the list is empty,
+        // slow while paused, very slow when stopped.
+        _ticker.Interval = state.PlayState switch
+        {
+            PlayState.Playing or PlayState.Stopped when state.Tracks.Count == 0 => TimeSpan.FromMilliseconds(33),
+            PlayState.Playing => TimeSpan.FromMilliseconds(33),
+            PlayState.Paused => TimeSpan.FromMilliseconds(250),
+            _ => TimeSpan.FromMilliseconds(500),
+        };
+    }
+
+    private void OnNowPlayingChanged(NowPlaying? info)
+    {
+        _lcd.Info = info;
+        _lcd.InvalidateVisual();
+        SyncState();
+    }
+
+    /// <summary>Push the current state into all components and redraw.</summary>
+    private void SyncState()
+    {
+        var state = Engine.State;
+        _lcd.State = state;
+        _vis.State = state;
+        _playlist.State = state;
+        _title.Power = state.PlayState == PlayState.Playing;
+
+        // Transport glyph reflects the play state.
+        switch (state.PlayState)
+        {
+            case PlayState.Playing:
+                _playGlyph.Icon = TransportIcon.Pause;
+                _playGlyph.GlyphColor = RetroColors.Lcd;
+                _playGlyph.Glow = true;
+                break;
+            case PlayState.Paused:
+                _playGlyph.Icon = TransportIcon.Play;
+                _playGlyph.GlyphColor = RetroColors.Amber;
+                _playGlyph.Glow = true;
+                break;
+            default:
+                _playGlyph.Icon = TransportIcon.Play;
+                _playGlyph.GlyphColor = RetroColors.Text;
+                _playGlyph.Glow = false;
+                break;
+        }
+        _btnStop.IsEnabled = state.PlayState != PlayState.Stopped;
+        _btnRemove.IsEnabled = state.Tracks.Count > 0;
+        _btnClear.IsEnabled = state.Tracks.Count > 0;
+        _btnShuffle.IsChecked = state.Shuffle;
+        _btnRepeat.IsChecked = state.Repeat;
+        _btnShuffleC.IsChecked = state.Shuffle;
+        _btnRepeatC.IsChecked = state.Repeat;
+        _btnList.IsChecked = _showList;
+        _btnVisC.IsChecked = state.PlayState == PlayState.Playing || _visExpanded;
+
+        long totalMs = state.Tracks.Where(t => t.DurationMs != null).Sum(t => t.DurationMs!.Value);
+        _playlist.InfoText = state.Tracks.Count == 0 ? ""
+            : Strings.InfoTracks(state.Tracks.Count, TrackInfo.FormatTime(totalMs), state.Queue.Count > 0 ? $" +{state.Queue.Count}" : "");
+
+        _visName.Text = Strings.VisModes[Math.Clamp(state.VisMode, 0, Strings.VisModes.Length - 1)];
+
+        TitleChanged?.Invoke(state.CurrentTrack?.Title);
+
+        _ticker.Start();
+        _lcd.InvalidateVisual();
+        _vis.InvalidateVisual();
+        _playlist.InvalidateVisual();
+        _vis.UpdateLoop();
+        _playlist.ScrollToCurrent();
+        _seek.InvalidateVisual();
+        _volume.InvalidateVisual();
+    }
+
+    // ---------- Layout ----------
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        foreach (var child in Children) child.Measure(availableSize);
+        return availableSize;
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        double w = finalSize.Width, h = finalSize.Height;
+        double padX = 6;
+        bool wide = w >= 760 || (w >= 560 && h < 480);
+        bool compact = !wide && h < 420;
+        bool roomy = h >= 300;
+
+        if (_visExpanded)
+        {
+            ArrangeExpanded(new Rect(padX, 0, w - 2 * padX, h), compact);
+            return finalSize;
+        }
+
+        var content = new Rect(padX, 0, w - 2 * padX, h);
+        if (wide) ArrangeWide(content, h, roomy);
+        else if (!compact) ArrangeTall(content, h);
+        else ArrangeCompact(content, h);
+
+        // Everything below is positioned by the layout methods above; hide unused parts.
+        bool titleVisible = wide || !compact;
+        _title.IsVisible = titleVisible;
+        _btnList.IsVisible = compact;
+        foreach (var b in new[] { _btnAddFile, _btnAddFolder, _btnRemove, _btnClear })
+            b.IsVisible = wide || !compact;
+        foreach (var b in new[] { _btnShuffleC, _btnRepeatC, _btnVisC, _btnMenu })
+            b.IsVisible = compact;
+        _btnEject.IsVisible = wide;
+        _menu.IsVisible = _menu.IsOpen;
+        if (_menu.IsOpen)
+            _menu.Arrange(new Rect(_menu.MenuAt, _menu.MenuSize));
+        return finalSize;
+    }
+
+    private void ArrangeWide(Rect content, double h, bool roomy)
+    {
+        double w = content.Width;
+        double leftW = Math.Clamp(0.44 * w, 320, 520);
+        double rightX = content.X + leftW + 6;
+        double rightW = Math.Max(0, content.Right - rightX);
+
+        double y = content.Y;
+        if (roomy)
+        {
+            _title.Arrange(new Rect(content.X, y, leftW, 18));
+            y += 18;
+        }
+        else y += 4;
+
+        _lcd.Slim = !roomy;
+        double lcdH = roomy ? 82 : 52;
+        _lcd.Arrange(new Rect(content.X, y, leftW, lcdH));
+        y += lcdH + 3;
+
+        double visH = Math.Max(0, content.Bottom - 2 - y - 54);
+        _vis.Arrange(new Rect(content.X, y, leftW, visH));
+        y += visH + 3;
+
+        _seek.Arrange(new Rect(content.X, y, leftW, 18));
+        y += 18 + 3;
+        ArrangeControlRow(new Rect(content.X, y, leftW, 30), eject: true);
+
+        _playlist.Arrange(new Rect(rightX, content.Y, rightW, Math.Max(0, h - content.Y - 26 - 2)));
+        ArrangeBottomBar(new Rect(rightX, content.Bottom - 26 - 2, rightW, 26));
+    }
+
+    private void ArrangeTall(Rect content, double h)
+    {
+        double y = content.Y;
+        _title.Arrange(new Rect(content.X, y, content.Width, 18));
+        y += 18;
+        _lcd.Slim = false;
+        _lcd.Arrange(new Rect(content.X, y, content.Width, 82));
+        y += 82 + 3;
+
+        double visH = Math.Clamp(0.2 * h, 84, 176);
+        _vis.Arrange(new Rect(content.X, y, content.Width, visH));
+        y += visH + 3;
+
+        _seek.Arrange(new Rect(content.X, y, content.Width, 18));
+        y += 18 + 3;
+        ArrangeControlRow(new Rect(content.X, y, content.Width, 30), eject: false);
+        y += 30 + 3;
+
+        double playlistH = Math.Max(0, content.Bottom - 2 - 26 - y);
+        _playlist.Arrange(new Rect(content.X, y, content.Width, playlistH));
+        ArrangeBottomBar(new Rect(content.X, content.Bottom - 26 - 2, content.Width, 26));
+    }
+
+    private void ArrangeCompact(Rect content, double h)
+    {
+        double y = content.Y + 3;
+        // Bottom stack: seek (18) + transport (30) + compact strip (26) + spacer (2).
+        double bottomY = content.Bottom - 2 - 26 - 30 - 18 - 3;
+        if (_showList)
+        {
+            _playlist.Arrange(new Rect(content.X, y, content.Width, Math.Max(0, bottomY - y)));
+        }
+        else
+        {
+            _lcd.Slim = true;
+            _lcd.Arrange(new Rect(content.X, y, content.Width, 52));
+            y += 52 + 3;
+            double rowH = Math.Max(0, bottomY - y);
+            double rowW = content.Width;
+            double visW = 0;
+            if (rowH >= 78 && rowW >= 250) visW = Math.Min(1.25 * rowH, 0.4 * rowW);
+            _playlist.Preview = visW > 0;
+            if (visW > 0)
+            {
+                _vis.Arrange(new Rect(content.X, y, visW, rowH));
+                _playlist.Arrange(new Rect(content.X + visW + 3, y, rowW - visW - 3, rowH));
+            }
+            else
+            {
+                _playlist.Arrange(new Rect(content.X, y, rowW, rowH));
+            }
+        }
+
+        double sy = content.Bottom - 2 - 26 - 30 - 18;
+        _seek.Arrange(new Rect(content.X, sy, content.Width, 18));
+        ArrangeTransportRow(new Rect(content.X, sy + 18 + 3, content.Width, 30), eject: false);
+        ArrangeCompactStrip(new Rect(content.X, content.Bottom - 2 - 26, content.Width, 26));
+    }
+
+    private void ArrangeExpanded(Rect content, bool compact)
+    {
+        double y = content.Y + 3;
+        // Stack: vis + 3 + bar (26) + 3 + seek (18) + 3 + controls + spacer (2).
+        double controls = compact ? 30 + 3 + 26 : 30;
+        double stack = 3 + 26 + 3 + 18 + 3 + controls + 2;
+        double visH = Math.Max(0, (content.Bottom - 2) - y - stack);
+        _vis.Arrange(new Rect(content.X, y, content.Width, visH));
+        y += visH + 3;
+
+        // Visualiser control bar: mode navigation, name, MODUS and close.
+        double barX = content.X;
+        double btn = 30;
+        _btnVisPrev.Arrange(new Rect(barX, y, btn, 26)); barX += btn + 3;
+        double closeW = 30, modeW = 46;
+        _btnVisClose.Arrange(new Rect(content.Right - closeW, y, closeW, 26));
+        _btnVisMode.Arrange(new Rect(content.Right - closeW - 3 - modeW, y, modeW, 26));
+        double nameX = barX;
+        double nameW = Math.Max(0, content.Width - (barX - content.X) - closeW - 3 - modeW - 3 - 6);
+        _visNameField.Arrange(new Rect(nameX, y, nameW, 26));
+        y += 26 + 3;
+
+        _seek.Arrange(new Rect(content.X, y, content.Width, 18));
+        y += 18;
+        if (compact)
+        {
+            ArrangeTransportRow(new Rect(content.X, y + 3, content.Width, 30), eject: false);
+            ArrangeCompactStrip(new Rect(content.X, content.Bottom - 2 - 26, content.Width, 26));
+        }
+        else
+        {
+            ArrangeControlRow(new Rect(content.X, y + 3, content.Width, 30), eject: false);
+        }
+    }
+
+    private void ArrangeControlRow(Rect area, bool eject)
+    {
+        // Transport buttons (weighted) on the left, SHUF/REP toggles on the right.
+        double toggleW = Math.Min(56, area.Width * 0.18);
+        double transportW = Math.Max(0, area.Width - 8 - toggleW * 2 - 3);
+        var transport = new List<(Control, double)>
+        {
+            (_btnPrev, 1), (_btnPlay, 1.35), (_btnStop, 1), (_btnNext, 1),
+        };
+        if (eject) transport.Add((_btnEject, 1));
+        ArrangeWeighted(new Rect(area.X, area.Y, transportW, area.Height), transport, 3);
+
+        double tx = area.X + transportW + 8;
+        _btnShuffle.Arrange(new Rect(tx, area.Y, toggleW, area.Height));
+        _btnRepeat.Arrange(new Rect(tx + toggleW + 3, area.Y, toggleW, area.Height));
+    }
+
+    private void ArrangeTransportRow(Rect area, bool eject)
+    {
+        var items = new List<(Control, double)> { (_btnPrev, 1), (_btnPlay, 1.35), (_btnStop, 1), (_btnNext, 1) };
+        if (eject) items.Add((_btnEject, 1));
+        ArrangeWeighted(area, items, 3);
+    }
+
+    private void ArrangeBottomBar(Rect area)
+    {
+        // Text buttons (weight 4) + volume icon + volume slider (weight 1.7).
+        double iconW = 14;
+        double avail = Math.Max(0, area.Width - 8 - 8 - iconW - 8);
+        double btnW = avail * 4 / 5.7;
+        double volW = avail * 1.7 / 5.7;
+
+        double x = area.X;
+        foreach (var btn in new[] { _btnAddFile, _btnAddFolder, _btnRemove, _btnClear })
+        {
+            btn.Arrange(new Rect(x, area.Y, Math.Max(0, btnW / 4 - 2.25), area.Height));
+            x += btnW / 4 + 3;
+        }
+        x = area.X + btnW + 8;
+        _volumeIcon.Arrange(new Rect(x + 8, area.Center.Y - 5.5, iconW, 11));
+        _volume.Arrange(new Rect(x + 8 + iconW + 8, area.Y, Math.Max(0, volW), area.Height));
+    }
+
+    private void ArrangeCompactStrip(Rect area)
+    {
+        // LISTE toggle, shuffle, repeat, vis, menu.
+        double fixedBtn = 36;
+        double menuW = 46;
+        double remaining = Math.Max(0, area.Width - 8 - fixedBtn * 2 - 3 - 8 - menuW);
+        double liste = Math.Max(40, remaining);
+
+        double x = area.X;
+        _btnList.Arrange(new Rect(x, area.Y, liste, area.Height));
+        x += liste + 8;
+        _btnShuffleC.Arrange(new Rect(x, area.Y, fixedBtn, area.Height));
+        x += fixedBtn + 3;
+        _btnRepeatC.Arrange(new Rect(x, area.Y, fixedBtn, area.Height));
+        x += fixedBtn + 8;
+        _btnVisC.Arrange(new Rect(x, area.Y, fixedBtn, area.Height));
+        x += fixedBtn + 3;
+        _btnMenu.Arrange(new Rect(x, area.Y, menuW, area.Height));
+    }
+
+    private static void ArrangeWeighted(Rect area, List<(Control child, double weight)> items, double gap)
+    {
+        double totalGap = gap * (items.Count - 1);
+        double totalW = Math.Max(0, area.Width - totalGap);
+        double totalWeight = 0;
+        foreach (var (_, weight) in items) totalWeight += weight;
+        double x = area.X;
+        foreach (var (child, weight) in items)
+        {
+            double cw = totalWeight > 0 ? totalW * weight / totalWeight : 0;
+            child.Arrange(new Rect(x, area.Y, Math.Max(0, cw), area.Height));
+            x += cw + gap;
+        }
+    }
+
+    // ---------- Context menu ----------
+
+    private void OpenMenu(int trackIndex, Point pos)
+    {
+        var items = new List<ContextMenuOverlay.Item>();
+        if (trackIndex >= 0 && trackIndex < Engine.State.Tracks.Count)
+        {
+            int index = trackIndex;
+            var state = Engine.State;
+            bool queued = state.Queue.Contains(state.Tracks[index].Id);
+            items.Add(new ContextMenuOverlay.Item(Strings.CtxPlay, Strings.CtxPlayKey, () => Vm.Activate(index)));
+            items.Add(new ContextMenuOverlay.Item(Strings.CtxQueue, Strings.CtxQueueKey, () => Vm.ToggleQueueSelected()));
+            items.Add(new ContextMenuOverlay.Item(Strings.CtxMoveUp, Strings.CtxMoveUpKey, () => Vm.MoveSelection(-1)));
+            items.Add(new ContextMenuOverlay.Item(Strings.CtxMoveDown, Strings.CtxMoveDownKey, () => Vm.MoveSelection(1)));
+            items.Add(new ContextMenuOverlay.Item(Strings.CtxRemove, Strings.CtxRemoveKey, () => Vm.RemoveSelected()));
+            items.Add(new ContextMenuOverlay.Item(Strings.CtxSelectAll, Strings.CtxSelectAllKey, () => Vm.SelectAll()));
+        }
+        else
+        {
+            items.Add(new ContextMenuOverlay.Item(Strings.CtxAddFiles, Strings.CtxAddFilesKey, () => OpenFiles?.Invoke()));
+            items.Add(new ContextMenuOverlay.Item(Strings.CtxAddFolder, Strings.CtxAddFolderKey, () => OpenFolder?.Invoke()));
+            items.Add(new ContextMenuOverlay.Item(Strings.CtxClear, null, () => Vm.ClearPlaylist(), Engine.State.Tracks.Count > 0));
+        }
+        _menu.Show(pos, items, Bounds);
+        InvalidateVisual();
+    }
+
+    /// <summary>Key handling from the host window; returns true when consumed.</summary>
+    public bool HandleKey(Key key, KeyModifiers modifiers)
+    {
+        if (key == Key.Escape && _menu.IsOpen)
+        {
+            _menu.Hide();
+            InvalidateVisual();
+            return true;
+        }
+        return _shortcuts.Dispatch(key, modifiers);
+    }
+
+    /// <summary>Click anywhere outside the context menu closes it.</summary>
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (_menu.IsOpen)
+        {
+            var p = e.GetCurrentPoint(this).Position;
+            if (!_menu.Bounds.Contains(p))
+            {
+                _menu.Hide();
+                InvalidateVisual();
+            }
+        }
+    }
+}
+
+/// <summary>Thin decorative strip above the deck: grooves, power LED and the wordmark.</summary>
+public sealed class TitleStrip : Control
+{
+    public static readonly StyledProperty<bool> PowerProperty =
+        AvaloniaProperty.Register<TitleStrip, bool>(nameof(Power));
+
+    public bool Power { get => GetValue(PowerProperty); set => SetValue(PowerProperty, value); }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == PowerProperty) InvalidateVisual();
+    }
+
+    protected override Size MeasureOverride(Size availableSize) => new(availableSize.Width, 18);
+
+    public override void Render(DrawingContext context)
+    {
+        var b = Bounds;
+        double w = b.Width, h = b.Height;
+        if (w < 40) { base.Render(context); return; }
+        double cy = h / 2;
+        var text = LcdDisplay.LcdText("R E T R O A M P", Dims.Mono, 10, RetroColors.HeaderText, bold: true);
+        double ledR = 3;
+        double tx = ledR * 3 + 6;
+        double gap = 10;
+        double textW = Math.Min(text.Width, Math.Max(0, w - tx * 2 - gap * 2));
+
+        for (int k = -1; k <= 1; k++)
+        {
+            double y = cy + k * 3.5;
+            var dark = new Pen(RetroColors.Brush(Colors.Black, 0.7), 1);
+            var light = new Pen(RetroColors.Brush(RetroColors.HeaderLine), 1);
+            context.DrawLine(dark, new Point(ledR * 4, y + 1), new Point(Math.Max(ledR * 4, tx - gap), y + 1));
+            context.DrawLine(light, new Point(ledR * 4, y), new Point(Math.Max(ledR * 4, tx - gap), y));
+            context.DrawLine(dark, new Point(Math.Min(w, tx + textW + gap), y + 1), new Point(w, y + 1));
+            context.DrawLine(light, new Point(Math.Min(w, tx + textW + gap), y), new Point(w, y));
+        }
+
+        var led = new Point(ledR * 1.5, cy);
+        if (Power) context.DrawEllipse(RetroColors.Brush(RetroColors.Lcd, 0.25), null, led, ledR * 2.2, ledR * 2.2);
+        context.DrawEllipse(RetroColors.Brush(Power ? RetroColors.Lcd : RetroColors.LcdDim), null, led, ledR, ledR);
+        context.DrawEllipse(RetroColors.Brush(Colors.White, 0.4), null, new Point(led.X - 1, led.Y - 1), ledR * 0.3, ledR * 0.3);
+
+        var shadow = LcdDisplay.LcdText("R E T R O A M P", Dims.Mono, 10, RetroColors.Brush(Colors.Black, 0.8).Color, bold: true);
+        context.DrawText(shadow, new Point(tx, cy - text.Height / 2 + 1));
+        context.DrawText(text, new Point(tx, cy - text.Height / 2));
+        base.Render(context);
+    }
+}
+
+/// <summary>
+/// The context menu (port of the Android reference's ContextMenu): dark rounded panel with
+/// retro-style rows, action label on the left and the shortcut on the right.
+/// </summary>
+public sealed class ContextMenuOverlay : Control
+{
+    public sealed record Item(string Label, string? Shortcut, Action? OnClick, bool Enabled = true);
+
+    private IReadOnlyList<Item> _items = Array.Empty<Item>();
+    private Point _at;
+    private int _hover = -1;
+    private double _rowHeight = 22;
+
+    public bool IsOpen { get; private set; }
+    /// <summary>Position and size the host should arrange the menu at (set by Show).</summary>
+    public Point MenuAt { get; private set; }
+    public Size MenuSize { get; private set; }
+
+    public ContextMenuOverlay()
+    {
+        IsVisible = false;
+    }
+
+    public void Show(Point at, IReadOnlyList<Item> items, Rect bounds)
+    {
+        _items = items;
+        _at = at;
+        IsOpen = true;
+        IsVisible = true;
+        // Size: measure labels.
+        double maxLabel = 0, maxShortcut = 0;
+        foreach (var item in items)
+        {
+            var l = LcdDisplay.LcdText(item.Label, Dims.Row, Dims.LabelSize, RetroColors.Text);
+            maxLabel = Math.Max(maxLabel, l.Width);
+            if (item.Shortcut != null)
+            {
+                var s = LcdDisplay.LcdText(item.Shortcut, Dims.Mono, Dims.LabelSize * 0.85, RetroColors.ToggleOff);
+                maxShortcut = Math.Max(maxShortcut, s.Width);
+            }
+        }
+        double width = maxLabel + (maxShortcut > 0 ? maxShortcut + 24 : 0) + 2 * 12;
+        double height = items.Count * _rowHeight + 2 * 5;
+        // Keep inside the deck bounds.
+        double x = Math.Min(at.X, bounds.Width - width - 4);
+        double y = Math.Min(at.Y, bounds.Height - height - 4);
+        _at = new Point(Math.Max(4, x), Math.Max(4, y));
+        MenuAt = _at;
+        MenuSize = new Size(width, height);
+        InvalidateVisual();
+    }
+
+    public void Hide()
+    {
+        IsOpen = false;
+        IsVisible = false;
+        _hover = -1;
+    }
+
+    private Rect RowRect(int i) => new(_at.X + 5, _at.Y + 5 + i * _rowHeight, Width - 10, _rowHeight);
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        var p = e.GetCurrentPoint(this).Position;
+        int hover = -1;
+        for (int i = 0; i < _items.Count; i++)
+            if (RowRect(i).Contains(p)) hover = i;
+        if (hover != _hover) { _hover = hover; InvalidateVisual(); }
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        var p = e.GetCurrentPoint(this).Position;
+        for (int i = 0; i < _items.Count; i++)
+        {
+            if (RowRect(i).Contains(p))
+            {
+                var item = _items[i];
+                Hide();
+                if (item.Enabled) item.OnClick?.Invoke();
+                e.Handled = true;
+                return;
+            }
+        }
+        Hide();
+        e.Handled = true;
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        if (!IsOpen || _items.Count == 0) { base.Render(context); return; }
+        double w = Width, h = Height;
+        var bg = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+        };
+        bg.GradientStops.Add(new GradientStop(RetroColors.FrameHi, 0));
+        bg.GradientStops.Add(new GradientStop(RetroColors.Frame, 1));
+        context.DrawRectangle(bg, new Pen(RetroColors.Brush(RetroColors.Edge), 1), new Rect(0, 0, w, h), 8);
+
+        for (int i = 0; i < _items.Count; i++)
+        {
+            var item = _items[i];
+            var row = RowRect(i);
+            if (i == _hover && item.Enabled)
+            {
+                context.DrawRectangle(RetroColors.Brush(RetroColors.Selected, 0.85), null, row, 4);
+                context.DrawRectangle(RetroColors.Brush(RetroColors.SelectedEdge, 0.5), null, new Rect(row.X, row.Y, row.Width, 1));
+            }
+            var color = item.Enabled ? RetroColors.Text : RetroColors.ToggleOff;
+            var label = LcdDisplay.LcdText(item.Label, Dims.Row, Dims.LabelSize, color);
+            context.DrawText(label, new Point(row.X + 7, row.Center.Y - label.Height / 2));
+            if (item.Shortcut != null)
+            {
+                var key = LcdDisplay.LcdText(item.Shortcut, Dims.Mono, Dims.LabelSize * 0.85, RetroColors.ToggleOff);
+                context.DrawText(key, new Point(row.Right - 7 - key.Width, row.Center.Y - key.Height / 2));
+            }
+        }
+        base.Render(context);
+    }
+}

@@ -26,6 +26,7 @@ public static class Strings
     public const string CdVolume = "Volum";
 
     public static string LcdTrack(int current, int total) => $"SPOR {current}/{total}";
+    public static string LcdTrack(string current, int total) => $"SPOR {current}/{total}";
     public const string LcdTrackNone = "SPOR --/--";
     public static string LcdVolume(int percent) => $"VOL {percent}%";
     public static string LcdQueue(int count) => $"KØ {count}";
@@ -38,6 +39,27 @@ public static class Strings
     public const string ListEmptyHintTouch = "Trykk + FIL eller + MAPPE for å legge til musikk";
     public const string ListEmptyHintMouse = "Dra musikkfiler hit, eller bruk + FIL / + MAPPE";
     public const string ListHeader = "SPILLELISTE";
+
+    // Context menu (track menu and empty-area menu in the reference).
+    public const string CtxPlay = "Spill av";
+    public const string CtxPlayKey = "Enter";
+    public const string CtxQueue = "Legg i / ta ut av kø";
+    public const string CtxQueueKey = "Q";
+    public const string CtxMoveUp = "Flytt opp";
+    public const string CtxMoveUpKey = "Alt+↑";
+    public const string CtxMoveDown = "Flytt ned";
+    public const string CtxMoveDownKey = "Alt+↓";
+    public const string CtxRemove = "Fjern";
+    public const string CtxRemoveKey = "Del";
+    public const string CtxSelectAll = "Merk alle";
+    public const string CtxSelectAllKey = "Ctrl+A";
+    public const string CtxAddFiles = "Legg til filer…";
+    public const string CtxAddFilesKey = "L";
+    public const string CtxAddFolder = "Legg til mappe…";
+    public const string CtxAddFolderKey = "Shift+L";
+    public const string CtxClear = "Tøm spillelisten";
+    public static string InfoTracks(int count, string time, string plus) => $"{count} SPOR  {time}{plus}";
+    public static string InfoTracksShort(int count) => $"{count} SPOR";
 
     public const string LcdStereo = "STEREO";
     public const string LcdMono = "MONO";

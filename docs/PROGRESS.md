@@ -78,10 +78,55 @@ Keep this file current after each step: **done / next / known problems**.
 - WasapiOutput construction throws if no active render device exists; the app has no graceful
   no-audio mode yet (will surface as a startup error dialog in step 5/6).
 
+## Step 5 — Interface true to the Android version — DONE (2026-12-15)
+
+**Done**
+
+- Full UI port in `src/RetroAmp.App/Ui/`, drawn 1:1 from the Compose reference:
+  - `RetroColors`/`Dims` — the complete palette and mouse dimensions.
+  - `RetroButton` + `ButtonSkin` — recessed well, metallic cap, LED toggles, press/hover tweens.
+  - `TransportGlyph`/`PanelGlyph` — vector transport and panel icons (never emoji).
+  - `RetroSlider` — scrub/commit slider with LED fill and milled knob (seek + volume).
+  - `LcdDisplay` — seven-segment clock, status icon, KBPS/KHZ/STEREO badges, SHUF/REP,
+    track/volume/queue line, rolling marquee, drawn spinning disc, click = remaining/elapsed,
+    wheel = volume. Slim variant for compact layout.
+  - `VisualizerPanel` + `VisRenderer` — spectrum (LED segments + peak hold), neon oscilloscope
+    with afterglow, Iris (magic eye, radial spectrum, VU gauges, beat pings). Frame loop runs
+    only while playing/visible.
+  - `PlaylistView` — owner-drawn rows, selection (Ctrl/Shift), drag reorder with insertion line,
+    queue badges, playing marker, empty state, context menu hook, scrollbar.
+  - `MainViewModel` — selection/cursor/anchor logic ported 1:1.
+  - `KeyboardShortcuts` — Winamp keys (Z X C V B L Q, Space, Enter, Del, arrows, PgUp/PgDn,
+    Home/End, Ctrl+A, Alt+arrows, +/-, left/right seek).
+  - `DeckView` — wide/tall/compact layouts with the same breakpoints, expanded visualiser mode
+    with vis bar, compact strip, context menu overlay, title strip with power LED.
+  - `MainWindow` — engine wiring, file/folder dialogs, drag and drop from Explorer,
+    command-line files, window title ("Spor - RetroAmp"), save on close.
+  - `NullOutput` — graceful no-audio-device fallback (UI runs, engine reports failure).
+- Core additions: `PlaybackController.Tap` now exposes the active output's tap (the analyser
+  reads real PCM); `OutputSampleRate`/`OutputChannels` for the LCD badges.
+- Strings: context menu labels added (exact Norwegian from the reference).
+- Avalonia 12 API adaptations: public `Render`, `PointerWheelEventArgs.Delta.Y`,
+  `PushedState` disposal, `DataTransfer.Items` drops, `RoundedRect`-free drawing.
+
+**Verification**
+
+- Build: 0 errors, 0 warnings (net10.0-windows).
+- Suite: 51/51 passed (47 core + 4 audio).
+- Smoke: app launches, creates the window and stays running without exceptions
+  (headless session; visual check still needs André's interactive desktop).
+
+**Known problems**
+
+- Visual layout verified by code review only — pixel-level fidelity needs the desktop session.
+- Context menu opens at a fixed position for the compact-strip menu button (pointer position
+  not threaded through); track menu uses the right-click position correctly.
+- No window icon yet (M2 candidate).
+
 ## Current status
 
-**Done:** steps 1–4. **Next:** step 5 — interface true to the Android version (LCD, spectrum,
-playlist, transport, volume, keyboard, drag and drop, Norwegian text).
+**Done:** steps 1–5. **Next:** step 6 — self-contained win-arm64 build that runs without the
+SDK, Hermes or Emerald.
 
 **Known problems (global)**
 

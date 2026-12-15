@@ -108,7 +108,8 @@ public sealed class PlaybackController : IDisposable
     /// <summary>Completes when the initial playlist/settings load has finished.</summary>
     public Task Loaded => _loadedTask;
 
-    public PcmTap Tap { get; } = new();
+    /// <summary>The active output's PCM tap — the visualisation analyser reads from here.</summary>
+    public IAudioTap Tap => _output.Tap;
 
     public EngineState State => _state;
 
@@ -135,6 +136,12 @@ public sealed class PlaybackController : IDisposable
         _output.SetTrackPredictor(PredictNextTrack);
         LoadState();
     }
+
+    /// <summary>Output device sample rate (Hz); 0 when nothing is prepared.</summary>
+    public int OutputSampleRate => _output.SampleRate;
+
+    /// <summary>Native channel count of the current track (STEREO/MONO indicator).</summary>
+    public int OutputChannels => _output.Channels;
 
     /// <summary>The track auto-advance would play next, or null. Read from the render thread.</summary>
     private Track? PredictNextTrack()
