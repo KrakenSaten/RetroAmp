@@ -1,0 +1,19 @@
+# .NET / build artifacts
+bin/
+obj/
+publish-m0/
+artifacts/
+*.user
+*.suo
+.vs/
+.vscode/
+
+# Rider / IDE
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Local test output / logs
+*.log

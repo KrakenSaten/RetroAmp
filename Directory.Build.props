@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Pinned dependency versions (see docs/DEPENDENCIES.md). Evidence-pinned at M0. -->
+    <AvaloniaVersion>12.2.1</AvaloniaVersion>
+    <NaudioVersion>3.3.0</NaudioVersion>
+    <XunitVersion>2.9.3</XunitVersion>
+  </PropertyGroup>
+</Project>
