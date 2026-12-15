@@ -91,10 +91,22 @@ public sealed class WasapiOutput : IAudioOutput
 
     public void Open(Track track, float volume)
     {
-        _chain.SetTrack(track, track.Location);
-        _hasItem = true;
-        _player.Volume = Math.Clamp(volume, 0f, 1f);
-        _player.Play();
+        Diag.Log($"Open track {track.Id} '{track.Title}' at '{track.Location}' vol={volume:F2}");
+        try
+        {
+            _chain.SetTrack(track, track.Location);
+            _hasItem = true;
+            _player.Volume = Math.Clamp(volume, 0f, 1f);
+            _player.Play();
+            Diag.Log($"Open ok; player state={_player.PlaybackState}");
+        }
+        catch (Exception ex)
+        {
+            // A track that cannot be opened must reach the engine's error path, not the UI thread.
+            Diag.Log("Open FAILED: " + ex);
+            _hasItem = false;
+            TrackFailed?.Invoke();
+        }
     }
 
     public void Clear()
@@ -141,11 +153,20 @@ public sealed class WasapiOutput : IAudioOutput
         if (_expectStop)
         {
             _expectStop = false;
+            Diag.Log("PlaybackStopped (expected stop)");
             return;
         }
         _hasItem = false;
-        if (e.Exception != null) TrackFailed?.Invoke();
-        else TrackEnded?.Invoke();
+        if (e.Exception != null)
+        {
+            Diag.Log("PlaybackStopped with exception: " + e.Exception);
+            TrackFailed?.Invoke();
+        }
+        else
+        {
+            Diag.Log("PlaybackStopped (end of track)");
+            TrackEnded?.Invoke();
+        }
     }
 
     private static WaveFormat FloatFormat(int rate, int channels) =>

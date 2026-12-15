@@ -60,7 +60,11 @@ public class MainWindow : Window
             .Skip(1)
             .Where(a => File.Exists(a))
             .ToList();
-        if (args.Count > 0) _engine.AddPaths(args, PlaybackController.AddMode.Always);
+        if (args.Count > 0)
+        {
+            Diag.Log($"CommandLine: adding {args.Count} file(s)");
+            _engine.AddPaths(args, PlaybackController.AddMode.Always);
+        }
 
         Closed += (_, _) =>
         {
@@ -84,7 +88,12 @@ public class MainWindow : Window
     {
         var paths = new List<string>();
         CollectPaths(e.DataTransfer.Items, paths);
-        if (paths.Count == 0) return;
+        Diag.Log($"Drop: {e.DataTransfer.Items.Count} item(s), {paths.Count} path(s): {string.Join("; ", paths)}");
+        if (paths.Count == 0)
+        {
+            Diag.Log("Drop: no usable paths in the drop data");
+            return;
+        }
 
         var files = new List<string>();
         foreach (var path in paths)
@@ -92,7 +101,11 @@ public class MainWindow : Window
             if (Directory.Exists(path)) _engine.AddFolder(path);
             else if (File.Exists(path)) files.Add(path);
         }
-        if (files.Count > 0) _engine.AddPaths(files, PlaybackController.AddMode.IfStopped);
+        if (files.Count > 0)
+        {
+            Diag.Log($"Drop: adding {files.Count} file(s)");
+            _engine.AddPaths(files, PlaybackController.AddMode.IfStopped);
+        }
     }
 
     /// <summary>
@@ -159,6 +172,7 @@ public class MainWindow : Window
                 .Where(p => !string.IsNullOrEmpty(p))
                 .Cast<string>()
                 .ToList();
+            Diag.Log($"OpenFiles: {paths.Count} selected: {string.Join("; ", paths)}");
             if (paths.Count > 0) _engine.AddPaths(paths, PlaybackController.AddMode.IfStopped);
         }
         catch (Exception ex)
@@ -176,9 +190,14 @@ public class MainWindow : Window
                 Title = StringsDlg.AddFolder,
                 AllowMultiple = true,
             });
+            Diag.Log($"OpenFolder: {result.Count} selected");
             foreach (var folder in result)
             {
-                if (folder.Path is { IsFile: false } p) _engine.AddFolder(p.LocalPath);
+                if (folder.Path is { IsFile: false } p)
+                {
+                    Diag.Log($"OpenFolder: adding {p.LocalPath}");
+                    _engine.AddFolder(p.LocalPath);
+                }
             }
         }
         catch (Exception ex)

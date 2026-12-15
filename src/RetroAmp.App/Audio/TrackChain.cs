@@ -224,10 +224,12 @@ internal sealed class TrackChain : IWaveProvider
             if (stage.WaveFormat.Channels != _outputFormat.Channels)
                 stage = new FloatChannelAdapter(stage, _outputFormat.Channels);
 
+            Diag.Log($"TrackChain opened '{path}': {fmt.SampleRate} Hz, {fmt.Channels} ch, {fmt.BitsPerSample} bit, {(hasDuration ? durationMs + " ms" : "no duration")}");
             return new TrackStream(track, stage, durationMs, hasDuration, fmt.Channels, disposables);
         }
-        catch
+        catch (Exception ex)
         {
+            Diag.Log($"TrackChain FAILED to open '{path}': {ex.Message}");
             reader.Dispose();
             throw;
         }
