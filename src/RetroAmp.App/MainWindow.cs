@@ -42,8 +42,20 @@ public class MainWindow : Window
         _engine = new PlaybackController(output, new NaudioMetadataReader(), store);
         var vm = new MainViewModel(_engine);
         _deck = new DeckView(_engine, vm);
-        _deck.OpenFiles = () => _ = OpenFilesAsync();
-        _deck.OpenFolder = () => _ = OpenFolderAsync();
+        _deck.OpenFiles = () =>
+        {
+            Diag.Log("OpenFiles requested (button/key)");
+            _ = OpenFilesAsync();
+        };
+        _deck.OpenFolder = () =>
+        {
+            Diag.Log("OpenFolder requested (button/key)");
+            _ = OpenFolderAsync();
+        };
+        // Routed drag events reach the window; attaching them to the deck as well
+        // covers drops that originate over child controls.
+        _deck.AddHandler(Avalonia.Input.DragDrop.DropEvent, OnDrop);
+        _deck.AddHandler(Avalonia.Input.DragDrop.DragOverEvent, OnDragOver);
         _deck.TitleChanged += title =>
             Title = string.IsNullOrEmpty(title) ? "RetroAmp" : $"{title} - RetroAmp";
         Content = _deck;
@@ -75,7 +87,11 @@ public class MainWindow : Window
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_deck.HandleKey(e.Key, e.KeyModifiers)) e.Handled = true;
+        if (_deck.HandleKey(e.Key, e.KeyModifiers))
+        {
+            Diag.Log($"Key handled: {e.Key} {e.KeyModifiers}");
+            e.Handled = true;
+        }
     }
 
     private void OnDragOver(object? sender, DragEventArgs e)
@@ -150,6 +166,7 @@ public class MainWindow : Window
 
     private async System.Threading.Tasks.Task OpenFilesAsync()
     {
+        Diag.Log("OpenFilesAsync: opening file picker");
         try
         {
             var audioFilter = new FilePickerFileType("Lydfiler")
@@ -183,6 +200,7 @@ public class MainWindow : Window
 
     private async System.Threading.Tasks.Task OpenFolderAsync()
     {
+        Diag.Log("OpenFolderAsync: opening folder picker");
         try
         {
             var result = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
