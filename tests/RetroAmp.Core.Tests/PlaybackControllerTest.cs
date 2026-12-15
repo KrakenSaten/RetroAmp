@@ -29,6 +29,11 @@ public class PlaybackControllerTest : IDisposable
 
         public event Action? TrackEnded;
         public event Action? TrackFailed;
+        public event Action<Track>? TrackAdvanced;
+
+        public void SetTrackPredictor(Func<Track?>? predictor) { Predictor = predictor; }
+        public Func<Track?>? Predictor { get; set; }
+        public void RaiseAdvanced(Track track) => TrackAdvanced?.Invoke(track);
 
         public void Open(Track track, float volume)
         {
@@ -277,6 +282,30 @@ public class PlaybackControllerTest : IDisposable
         using var second = new PlaybackController(new FakeOutput(), new FakeMetadata(), _store);
         WaitUntil(() => second.State.Tracks.Count == 1);
         Assert.Equal("here", second.State.Tracks[0].Title);
+    }
+
+    [Fact]
+    public void GaplessAdvanceSyncsStateToTheChain()
+    {
+        var paths = Enumerable.Range(1, 2).Select(i => MakeTrackFile($"{i}.mp3")).ToList();
+        _engine.AddPaths(paths, PlaybackController.AddMode.Never);
+        WaitUntil(() => _engine.State.Tracks.Count == 2);
+
+        _engine.Play(0);
+        var predictor = _output.Predictor;
+        Assert.NotNull(predictor);
+
+        // The predictor offers what auto-advance would play next.
+        var predicted = predictor!();
+        Assert.Equal(_engine.State.Tracks[1].Id, predicted!.Id);
+
+        // The chain gaplessly moves to the predicted track; the engine must sync to it.
+        _output.RaiseAdvanced(predicted);
+        Assert.Equal(1, _engine.State.Current);
+        Assert.Equal(PlayState.Playing, _engine.State.PlayState);
+
+        // Advancing again past the end yields nothing (repeat off, auto on).
+        Assert.Null(predictor());
     }
 
     [Fact]

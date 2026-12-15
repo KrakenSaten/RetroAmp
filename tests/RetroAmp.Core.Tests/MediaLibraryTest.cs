@@ -66,7 +66,7 @@ public class MediaLibraryTest : IDisposable
         // The M3U points at an existing absolute path, so it resolves directly.
         Assert.Equal(2, resolved.Tracks.Count);
         Assert.Contains(resolved.Tracks, t => t.Path == audio);
-        Assert.Equal(0, new MediaLibrary().ResolveFiles(Array.Empty<string>(), Array.Empty<string>()).Tracks.Count);
+        Assert.Empty(new MediaLibrary().ResolveFiles(Array.Empty<string>(), Array.Empty<string>()).Tracks);
     }
 
     [Fact]
@@ -76,10 +76,10 @@ public class MediaLibraryTest : IDisposable
         WriteFile(@"Album\01 Intro.mp3");
         string m3u = WriteFile(@"playlist.m3u", "#EXTM3U\r\n#EXTINF:215,Intro\r\nAlbum\\01 Intro.mp3\r\nhttp://radio/stream\r\n");
 
-        PathIndex<FoundFile> index = null;
+        PathIndex<FoundFile>? index = null;
         var imported = new MediaLibrary().ImportM3u(m3u, new[] { _root }, ref index);
 
-        Assert.Equal(1, imported.Tracks.Count);
+        Assert.Single(imported.Tracks);
         Assert.Equal("01 Intro", Path.GetFileNameWithoutExtension(imported.Tracks[0].Path));
         Assert.Equal(0, imported.Unresolved); // the http stream is skipped, not unresolved
     }
@@ -92,7 +92,7 @@ public class MediaLibraryTest : IDisposable
             "http://stream/x.mp3\n" +
             "content://somewhere/1\n");
 
-        PathIndex<FoundFile> index = null;
+        PathIndex<FoundFile>? index = null;
         var imported = new MediaLibrary().ImportM3u(m3u, Array.Empty<string>(), ref index);
 
         Assert.Empty(imported.Tracks);

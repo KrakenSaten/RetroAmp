@@ -62,10 +62,22 @@ public interface IAudioOutput : IDisposable
     void SeekTo(long ms);
     float Volume { get; set; }
 
+    /// <summary>
+    /// Sets the callback the gapless chain uses to predict the next track: when the current track is
+    /// about to end, the chain opens the predicted track ahead of time so playback can continue
+    /// sample-accurately. Returns null when nothing follows.
+    /// </summary>
+    void SetTrackPredictor(Func<Track?>? predictor);
+
     /// <summary>Fired when the stream ends naturally; the engine advances the playlist.</summary>
     event Action? TrackEnded;
     /// <summary>Fired when the track could not be opened or decoded.</summary>
     event Action? TrackFailed;
+    /// <summary>
+    /// Fired when the chain gaplessly advanced to the next track (the output is already playing it);
+    /// the engine only syncs its state to this.
+    /// </summary>
+    event Action<Track>? TrackAdvanced;
 }
 
 /// <summary>
@@ -84,7 +96,6 @@ public sealed class PlaybackController : IDisposable
     private readonly List<string> _knownFolders = new();
 
     private long _nextId = 1;
-    private readonly Random _random = new();
     private Task _loadedTask = Task.CompletedTask;
     private volatile bool _loaded;
     private int _failures;
@@ -118,8 +129,36 @@ public sealed class PlaybackController : IDisposable
         _store = store;
         _output.TrackEnded += OnTrackEnded;
         _output.TrackFailed += OnTrackFailed;
+        _output.TrackAdvanced += OnTrackAdvanced;
+        // Gapless preparation: the output chain asks the engine what comes next before the
+        // current track runs out, and opens that track ahead of time.
+        _output.SetTrackPredictor(PredictNextTrack);
         LoadState();
     }
+
+    /// <summary>The track auto-advance would play next, or null. Read from the render thread.</summary>
+    private Track? PredictNextTrack()
+    {
+        var s = _state;
+        if (s.Tracks.Count == 0) return null;
+        var n = PlaylistOps.Next(s.Tracks, s.Queue, s.Current, s.Shuffle, s.Repeat, true, Random.Shared.Next);
+        return n is Play play ? s.Tracks[play.Index] : null;
+    }
+
+    /// <summary>The chain gaplessly moved to <paramref name="track"/>; sync the state to it.</summary>
+    private void OnTrackAdvanced(Track track) => Post(() =>
+    {
+        var s = _state;
+        int index = s.Tracks.ToList().FindIndex(t => t.Id == track.Id);
+        if (index < 0) return; // the track was removed in the meantime; ignore
+        Update(st => st with
+        {
+            Current = index,
+            Queue = st.Queue.Where(id => id != track.Id).ToList(),
+            PlaySerial = st.PlaySerial + 1,
+            MessageUntil = 0,
+        });
+    });
 
     private void Update(Func<EngineState, EngineState> f)
     {
@@ -255,7 +294,7 @@ public sealed class PlaybackController : IDisposable
     public void Next(bool auto)
     {
         var s = _state;
-        var n = PlaylistOps.Next(s.Tracks, s.Queue, s.Current, s.Shuffle, s.Repeat, auto, _random.Next);
+        var n = PlaylistOps.Next(s.Tracks, s.Queue, s.Current, s.Shuffle, s.Repeat, auto, Random.Shared.Next);
         switch (n)
         {
             case RetroAmp.Core.Play play:
@@ -619,6 +658,8 @@ public sealed class PlaybackController : IDisposable
         _saveCts?.Cancel();
         _output.TrackEnded -= OnTrackEnded;
         _output.TrackFailed -= OnTrackFailed;
+        _output.TrackAdvanced -= OnTrackAdvanced;
+        _output.SetTrackPredictor(null);
         _output.Dispose();
     }
 }

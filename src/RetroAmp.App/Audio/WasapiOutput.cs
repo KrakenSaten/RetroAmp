@@ -1,0 +1,164 @@
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
+using RetroAmp.Core;
+
+namespace RetroAmp.App.Audio;
+
+/// <summary>
+/// WASAPI output implementing <see cref="IAudioOutput"/>: Media Foundation decode -> gapless track
+/// chain -> PCM tap -> <see cref="WasapiPlayer"/> (shared mode, event sync) on the default render
+/// device. The chain keeps the predicted next track ready so tracks can continue sample-accurately.
+/// </summary>
+public sealed class WasapiOutput : IAudioOutput
+{
+    private readonly MMDeviceEnumerator _enumerator;
+    private readonly MMDevice _device;
+    private readonly WasapiPlayer _player;
+    private readonly TrackChain _chain;
+    private readonly PcmTap _tap = new();
+    private readonly WaveFormat _outputFormat;
+
+    private volatile bool _hasItem;
+    private volatile bool _expectStop; // Stop()/Clear() called deliberately; ignore the resulting event
+
+    public event Action? TrackEnded;
+    public event Action? TrackFailed;
+    public event Action<Track>? TrackAdvanced;
+
+    public IAudioTap Tap => _tap;
+
+    public WasapiOutput()
+    {
+        _enumerator = new MMDeviceEnumerator();
+        var devices = _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
+        if (devices.Count == 0)
+            throw new InvalidOperationException("No active audio output device found");
+        _device = devices[0];
+
+        using (var client = _device.CreateAudioClient())
+        {
+            var mix = client.MixFormat;
+            _outputFormat = FloatFormat(Math.Max(1, mix.SampleRate), Math.Max(1, mix.Channels));
+        }
+
+        _chain = new TrackChain(_tap, _outputFormat);
+        _player = new WasapiPlayerBuilder()
+            .WithDevice(_device)
+            .WithSharedMode()
+            .WithEventSync()
+            .WithLatency(200)
+            .Build();
+        _player.Init(_chain);
+        _player.PlaybackStopped += OnPlaybackStopped;
+    }
+
+    public OutputState State
+    {
+        get
+        {
+            if (!_hasItem) return OutputState.Idle;
+            return _player.PlaybackState == PlaybackState.Stopped ? OutputState.Ended : OutputState.Ready;
+        }
+    }
+
+    public bool HasItem => _hasItem;
+    public bool IsPlaying => _player.PlaybackState == PlaybackState.Playing;
+
+    public long PositionMs
+    {
+        get
+        {
+            // The UI polls this continuously; use it to deliver gapless advances to the engine.
+            var advanced = _chain.TakeAdvancedTrack();
+            if (advanced != null) TrackAdvanced?.Invoke(advanced);
+            return _chain.PositionMs;
+        }
+    }
+
+    public long? DurationMs => _chain.DurationMs;
+
+    /// <summary>Device output rate (the chain's fixed format).</summary>
+    public int SampleRate => _outputFormat.SampleRate;
+
+    /// <summary>Native channel count of the current track (STEREO/MONO indicator).</summary>
+    public int Channels => _chain.SourceChannels;
+
+    public float Volume
+    {
+        get => _player.Volume;
+        set => _player.Volume = Math.Clamp(value, 0f, 1f);
+    }
+
+    public void Open(Track track, float volume)
+    {
+        _chain.SetTrack(track, track.Location);
+        _hasItem = true;
+        _player.Volume = Math.Clamp(volume, 0f, 1f);
+        _player.Play();
+    }
+
+    public void Clear()
+    {
+        _expectStop = true;
+        _player.Stop();
+        _hasItem = false;
+        _chain.ClearTrack();
+        _tap.Discontinuity();
+    }
+
+    public void Resume()
+    {
+        if (_hasItem) _player.Play();
+    }
+
+    public void Pause()
+    {
+        if (_hasItem) _player.Pause();
+    }
+
+    public void Stop()
+    {
+        _expectStop = true;
+        _player.Stop();
+        _hasItem = false;
+        _chain.ClearTrack();
+        _tap.Discontinuity();
+    }
+
+    public void SeekTo(long ms)
+    {
+        if (!_hasItem) return;
+        if (_chain.Seek(Math.Max(0, ms)))
+        {
+            if (_player.PlaybackState != PlaybackState.Playing) _player.Play();
+        }
+    }
+
+    public void SetTrackPredictor(Func<Track?>? predictor) => _chain.SetPredictor(predictor);
+
+    private void OnPlaybackStopped(object? sender, StoppedEventArgs e)
+    {
+        if (_expectStop)
+        {
+            _expectStop = false;
+            return;
+        }
+        _hasItem = false;
+        if (e.Exception != null) TrackFailed?.Invoke();
+        else TrackEnded?.Invoke();
+    }
+
+    private static WaveFormat FloatFormat(int rate, int channels) =>
+        new WaveFormatExtensible(rate, 32, channels, useIeeeFloat: true, validBitsPerSample: 32,
+            channelMask: channels == 1 ? 4 : channels == 2 ? 3 : 0);
+
+    public void Dispose()
+    {
+        _expectStop = true;
+        try { _player.PlaybackStopped -= OnPlaybackStopped; } catch (Exception) { }
+        try { _player.Dispose(); } catch (Exception) { }
+        _chain.ClearTrack();
+        try { _device.Dispose(); } catch (Exception) { }
+        try { _enumerator.Dispose(); } catch (Exception) { }
+    }
+}

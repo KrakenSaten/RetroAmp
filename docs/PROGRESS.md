@@ -53,10 +53,35 @@ Keep this file current after each step: **done / next / known problems**.
 - Album art / artist / bitrate extraction is not implemented yet (app-layer metadata reader comes with
   step 4); the LCD falls back to the drawn disc and plain titles until then.
 
+## Step 4 — Real audio pipeline — DONE (2026-12-15)
+
+**Done**
+
+- `WasapiOutput` (IAudioOutput): default render device via NAudio 3.3 (`WasapiPlayer`, shared mode,
+  event sync, 200 ms latency); chain output format = device mix format as float32.
+- `TrackChain`: gapless chain — Media Foundation decode (`RequestFloatOutput`), MF resampler to the
+  mix rate, byte-level PCM→float and mono↔stereo adapters (NAudio's WaveToSampleProvider rejects
+  PCM/extensible-float in 3.3, so conversion is hand-rolled), engine track predictor for gapless
+  preparation (~1.5 s ahead), PCM tap of the final stream with played position.
+- `NaudioMetadataReader`: duration from the decoded stream, average bitrate from size/duration.
+  Tag fields (artist/album/art) deferred to M2 — no compressed test files on this machine.
+- Core: `IAudioOutput` gains `SetTrackPredictor` + `TrackAdvanced`; controller syncs state on
+  gapless advance and uses `Random.Shared` (predictor runs on the render thread).
+- New test project `RetroAmp.Audio.Tests` (4 end-to-end tests against generated WAVs, headless WASAPI):
+  playback + tap + auto-stop, gapless advance without device stop, seek, metadata.
+- Suite **51/51 passed** (47 core + 4 audio), zero warnings.
+
+**Known problems**
+
+- Gapless works for consecutive local tracks with known duration; streams without duration fall back
+  to stop-and-reopen (small gap). Device changes while playing are not handled (M1 scope).
+- WasapiOutput construction throws if no active render device exists; the app has no graceful
+  no-audio mode yet (will surface as a startup error dialog in step 5/6).
+
 ## Current status
 
-**Done:** steps 1–3. **Next:** step 4 — real audio pipeline: decode → PCM → ring buffer → WASAPI,
-with the analyser tap, prepared for gapless playback.
+**Done:** steps 1–4. **Next:** step 5 — interface true to the Android version (LCD, spectrum,
+playlist, transport, volume, keyboard, drag and drop, Norwegian text).
 
 **Known problems (global)**
 
