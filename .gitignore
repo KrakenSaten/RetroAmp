@@ -2,6 +2,7 @@
 bin/
 obj/
 publish-m0/
+publish/
 artifacts/
 *.user
 *.suo

@@ -123,13 +123,35 @@ Keep this file current after each step: **done / next / known problems**.
   not threaded through); track menu uses the right-click position correctly.
 - No window icon yet (M2 candidate).
 
+## Step 6 — Self-contained win-arm64 build — DONE (2026-12-15)
+
+**Done**
+
+- `dotnet publish src/RetroAmp.App -c Release -r win-arm64 --self-contained true`
+  → portable folder `publish/RetroAmp/` (215 MB): `RetroAmp.exe` (PE32+ ARM64 GUI apphost)
+  with the full .NET 10 + WindowsDesktop runtime, Avalonia and NAudio bundled.
+- Verified: the exe starts and stays running with no dotnet CLI, SDK, Hermes or Emerald
+  involved (fresh `m0-diag.log` entry; process killed only by the test timeout).
+- `README.txt` (Norwegian) in the publish folder; tracked copy at `docs/README-portable.txt`.
+- `publish/` added to `.gitignore` (the folder is a delivery artifact, not source).
+
+**Known problems**
+
+- win-x64 is not published (the target machine is ARM64); the RID can be changed with the
+  same command if ever needed.
+
 ## Current status
 
-**Done:** steps 1–5. **Next:** step 6 — self-contained win-arm64 build that runs without the
-SDK, Hermes or Emerald.
+**Done:** all M1 steps (1–6). The app is playable: real decode → PCM → ring buffer → WASAPI
+with gapless preparation, the analyser tap drives the three visualisation modes, and the
+interface follows the Android reference (LCD, spectrum, playlist, transport, volume, Winamp
+keyboard, drag and drop, Norwegian text).
 
 **Known problems (global)**
 
-- M0 caveats still apply: GPU/ANGLE + touch/DPI need André's interactive desktop.
-- No compressed-audio test files or encoders on this machine (M0 finding); MP3/FLAC/Opus/WMA decode will
-  be verified against André's real collection. WAV is fully testable locally.
+- M0 caveats still apply: GPU/ANGLE + touch/DPI need André's interactive desktop; the visual
+  fidelity of the new UI has not been checked on a real screen yet.
+- No compressed-audio test files or encoders on this machine (M0 finding); MP3/FLAC/Opus/WMA decode
+  will be verified against André's real collection. WAV is fully testable locally.
+- Tag metadata (artist/album/embedded art) is deferred to M2; the LCD falls back to the drawn
+  disc and plain titles, exactly like the Android original when a file carries no tags.
