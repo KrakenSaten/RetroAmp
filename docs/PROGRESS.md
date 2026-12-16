@@ -193,32 +193,47 @@ were isolated with diagnostic evidence and fixed.
   the critical add→play path with compressed audio.
 - Norwegian dialog titles confirmed live: "Legg til lydfiler", "Velg mappe med musikk".
 
-**Remaining limitations / pending owner confirmation**
+**Owner acceptance round 2 (2026-12-16) — drag-and-drop still fails**
 
-- Folder import (+ MAPPE) and Explorer drag-and-drop end-to-end: root causes fixed and the code
-  paths are sound (`ScanTree` is unit-tested), but neither has been exercised end-to-end by the
-  owner yet.
-- Context menu: code reviewed and sound; the synthetic test was inconclusive (owner interacting
-  concurrently).
-- `PlaylistView.HitIndex`/`InsertIndex` use offset `HeaderHeight` (18) while rows draw at
-  `listTop` (21) — a 3px hit-test misalignment at row edges (row-centre clicks are correct).
-  Recorded for a future session with verification + republish.
-- Republishing `publish/RetroAmp` requires the owner to close the app (the exe is locked); the
-  current publish is functionally current.
-- The `InputProbe` diagnostic block in `MainWindow` is still present (final cleanup pass).
+The owner re-tested: adding individual MP3 files (button), adding an entire folder (+ MAPPE) and
+actual MP3 playback all **PASS**. Drag-and-drop of individual files and of entire folders from
+Explorer both **FAIL**. The AllowDrop fix is present in the tested build (the 09:59 publish DLL
+contains `SetAllowDrop`), so that conclusion was incomplete.
+
+Avalonia 12.2.1 was traced end to end (Win32 `OleDropTarget`/`OleContext`, `DragDropDevice`,
+`DragDrop`): the window is registered as an OLE drop target only when the UI thread is STA, and
+drag events are raised only when the hit element's first `Interactive` ancestor has the inherited
+`AllowDrop`. A runtime diagnostic built this round proves all of that holds:
+
+    DnD diag: thread=2 apartment=STA uiThread=True allowDrop(window)=True allowDrop(deck)=True
+
+So the cause is not STA and not AllowDrop/inheritance. The remaining candidates are only observable
+during a real drag (`RegisterDragDrop` result, OLE delivery/UIPI, the `GetTarget` hit-test at the
+drop point, or the drop data), so a **diagnostic build** was published (`publish/RetroAmp`, 11:45)
+that logs every drag event (`DragEnter`/`DragOver`/`DragLeave`/`Drop` + item counts and paths). An
+owner Explorer drag will localize the break. The file/folder pickers and playback are untouched.
+
+**Also fixed/cleaned this round**
+
+- `PlaylistView.HitIndex`/`InsertIndex` 3px offset — FIXED: both now use the same `ListTop`
+  (`BezelInset + HeaderHeight`) that `Render` draws rows at; the `BezelInset` constant is shared.
+- Obsolete `InputProbe` diagnostic block removed from `MainWindow`; operational error logging kept.
+- Context menu and wheel-volume end-to-end confirmation remain pending owner interaction.
 
 ## Current status
 
-**M1 recovery: implementation complete, critical path owner-verified.** All three root causes of
-the acceptance failures (dead buttons, picker dropping selections, dead drag-and-drop) are fixed
-with evidence; 51/51 unit tests pass; the owner has confirmed adding and playing a real MP3 through
-the picker. The app remains playable end-to-end: real decode → PCM → ring buffer → WASAPI with
-gapless preparation, the analyser tap drives the three visualisation modes, and the interface
-follows the Android reference (LCD, spectrum, playlist, transport, volume, Winamp keyboard,
-Norwegian text).
+**M1 recovery: file/folder add + playback owner-verified; drag-and-drop under investigation.**
+Adding individual MP3 files, adding a whole folder and MP3 playback are confirmed working by the
+owner. Explorer drag-and-drop (files and folders) still fails despite the AllowDrop fix; runtime
+diagnostics rule out STA and AllowDrop/inheritance as the cause, and a diagnostic build that logs
+every drag event is published for an owner drag test to localize the remaining break. 52/52 unit
+tests pass (win-arm64). The app remains playable end-to-end: real decode → PCM → ring buffer →
+WASAPI with gapless preparation, the analyser tap drives the three visualisation modes, and the
+interface follows the Android reference (LCD, spectrum, playlist, transport, volume, Winamp
+keyboard, Norwegian text).
 
-**Remaining:** owner end-to-end confirmation of folder import and drag-and-drop; republish after
-the owner closes the app; final diagnostic cleanup (remove the InputProbe block). **M2 not started.**
+**Remaining:** owner drag test with the diagnostic build → fix the localized DnD break → remove the
+temporary DnD diagnostics → republish the clean build. **M2 not started.**
 
 **Known problems (global)**
 
