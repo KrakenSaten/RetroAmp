@@ -30,6 +30,11 @@ internal sealed class TrackChain : IWaveProvider
     private bool _predictionDone; // nothing more to prepare (failed or nothing follows)
     private Track? _advancedTo;   // gaplessly promoted track, pending engine sync
 
+    // Async MP3 seek machinery: a generation counter invalidates in-flight background seeks
+    // (newer seek, track change or clear), and the token cancels their discard-read loops.
+    private int _seekGeneration;
+    private CancellationTokenSource? _seekCts;
+
     public WaveFormat WaveFormat => _outputFormat;
 
     public TrackChain(PcmTap tap, WaveFormat outputFormat)
@@ -57,7 +62,7 @@ internal sealed class TrackChain : IWaveProvider
 
     public long PositionMs
     {
-        get { lock (_lock) return _current == null ? 0 : _current.ConsumedFrames * 1000 / _outputFormat.SampleRate; }
+        get { lock (_lock) return _current == null ? 0 : PositionOf(_current); }
     }
 
     public long? DurationMs
@@ -76,6 +81,8 @@ internal sealed class TrackChain : IWaveProvider
     {
         lock (_lock)
         {
+            _seekGeneration++; // invalidate any in-flight async seek
+            _seekCts?.Cancel();
             _current?.Dispose();
             _prefetch?.Dispose();
             _prefetch = null;
@@ -87,12 +94,34 @@ internal sealed class TrackChain : IWaveProvider
         }
     }
 
-    /// <summary>Reopens the current track from <paramref name="startMs"/> (seek).</summary>
+    /// <summary>
+    /// Seeks the current track to <paramref name="startMs"/>. Non-MP3 formats use Media Foundation's
+    /// Position-based seek (probe-verified sample-accurate for WAV/FLAC/M4A on this machine). MP3 is
+    /// different: MF's time-based Position mapping is unreliable for MP3 (probe-verified landings off
+    /// by up to minutes), so MP3 seeks run as a background sequential discard-read instead — that is
+    /// exactly the decode path playback uses, so the landing is correct by construction. The async
+    /// seek installs under a generation guard; a newer seek, track change or clear supersedes it and
+    /// playback continues uninterrupted until the new position is installed.
+    /// </summary>
     public bool Seek(long startMs)
     {
         lock (_lock)
         {
             if (_current == null) return false;
+
+            if (IsMp3(_current.Track.Location))
+            {
+                int generation = ++_seekGeneration;
+                _prefetch?.Dispose();
+                _prefetch = null;
+                _predictionDone = false;
+                var cts = new CancellationTokenSource();
+                _seekCts?.Cancel();
+                _seekCts = cts;
+                Task.Run(() => SeekWorker(_current.Track, _current.Track.Location, startMs, generation, cts.Token));
+                return true;
+            }
+
             try
             {
                 var fresh = OpenStream(_current.Track, _current.Track.Location, startMs);
@@ -112,10 +141,115 @@ internal sealed class TrackChain : IWaveProvider
         }
     }
 
+    /// <summary>
+    /// Background MP3 seek: builds the decode pipeline outside the lock, discard-reads sequentially
+    /// to the target, then installs under a generation guard. Superseded seeks dispose their pipeline
+    /// and leave the current track untouched (old audio keeps playing until a valid new position exists).
+    /// </summary>
+    private void SeekWorker(Track track, string location, long startMs, int generation, CancellationToken ct)
+    {
+        List<IDisposable>? leftovers = null;
+        try
+        {
+            var (stage, durationMs, hasDuration, sourceChannels, disposables) = BuildPipeline(location, startMs: 0);
+            leftovers = disposables;
+
+            long targetBytes = startMs * (long)_outputFormat.SampleRate * _frameBytes / 1000;
+            long counted = DiscardThrough(stage, targetBytes, ct);
+            ct.ThrowIfCancellationRequested();
+
+            var stream = new TrackStream(track, stage, durationMs, hasDuration, sourceChannels, disposables)
+            {
+                // Position accounting: the discarded output bytes ARE the landed position —
+                // consumed frames at the output rate = bytes / frame size (PositionOf then
+                // reports counted ms; keeping the rate factor here would scale it by rate/1000).
+                ConsumedFrames = counted / _frameBytes,
+            };
+            leftovers = null; // ownership moved to the stream (or to the explicit dispose below)
+
+            bool installed = false;
+            lock (_lock)
+            {
+                if (_seekGeneration == generation && _current != null && _current.Track.Id == track.Id)
+                {
+                    _current.Dispose();
+                    _current = stream;
+                    _prefetch?.Dispose();
+                    _prefetch = null;
+                    _predictionDone = false;
+                    _advancedTo = null;
+                    _tap.Discontinuity();
+                    installed = true;
+                }
+            }
+            if (!installed) stream.Dispose();
+            Diag.Log($"TrackChain seek '{Path.GetFileName(location)}' -> {startMs} ms: counted {counted}/{targetBytes} bytes, position={(installed ? startMs : -1)} ms, installed={installed}");
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a newer seek or a track change — nothing further to do.
+        }
+        catch (Exception ex)
+        {
+            Diag.Log($"TrackChain async seek FAILED '{location}': {ex.Message}");
+        }
+        finally
+        {
+            if (leftovers != null)
+                foreach (var d in leftovers)
+                    try { d.Dispose(); } catch (Exception) { /* best effort */ }
+        }
+    }
+
+    /// <summary>
+    /// Discard-reads through <paramref name="stage"/> until <paramref name="targetBytes"/> output bytes
+    /// have been counted. Counting is garbage-tolerant: NAudio/Media Foundation occasionally returns
+    /// sample buffers whose tail holds uninitialised floats (probe-verified, non-deterministic on
+    /// compressed input); only bytes up to the first clearly invalid sample count as consumed, so the
+    /// landing stays aligned with audible audio. A wholly invalid buffer counts in full (stalling would
+    /// be worse than a bounded overshoot); five consecutive such buffers abort the seek.
+    /// </summary>
+    internal static long DiscardThrough(IWaveProvider stage, long targetBytes, CancellationToken ct)
+    {
+        const int chunk = 4608; // playback-sized reads; large reads are the garbage-prone path
+        var buf = new byte[chunk];
+        long counted = 0;
+        int allBadRun = 0;
+        while (counted < targetBytes)
+        {
+            ct.ThrowIfCancellationRequested();
+            int want = (int)Math.Min(chunk, targetBytes - counted);
+            int got = stage.Read(buf.AsSpan(0, want));
+            if (got <= 0) break; // end of track
+            int valid = got;
+            for (int i = 0; i + 4 <= got; i += 4)
+            {
+                float v = BitConverter.ToSingle(buf, i);
+                if (!float.IsFinite(v) || Math.Abs(v) > 1000f) { valid = i; break; }
+            }
+            if (valid == 0)
+            {
+                counted += got; // wholly invalid buffer: take the (bounded) overshoot rather than stall
+                if (++allBadRun >= 5) throw new InvalidOperationException("discard-read hit consecutive invalid buffers");
+            }
+            else
+            {
+                allBadRun = 0;
+                counted += valid;
+            }
+        }
+        return Math.Min(counted, targetBytes);
+    }
+
+    private static bool IsMp3(string location) =>
+        string.Equals(Path.GetExtension(location), ".mp3", StringComparison.OrdinalIgnoreCase);
+
     public void ClearTrack()
     {
         lock (_lock)
         {
+            _seekGeneration++; // invalidate any in-flight async seek
+            _seekCts?.Cancel();
             _current?.Dispose();
             _current = null;
             _prefetch?.Dispose();
@@ -137,7 +271,7 @@ internal sealed class TrackChain : IWaveProvider
                 if (_prefetch == null && !_predictionDone && _predictor != null)
                 {
                     long remaining = _current.HasDuration
-                        ? _current.DurationMs - _current.ConsumedFrames * 1000 / _outputFormat.SampleRate
+                        ? _current.DurationMs - PositionOf(_current)
                         : long.MaxValue;
                     if (remaining < PrefetchThresholdMs)
                     {
@@ -161,7 +295,7 @@ internal sealed class TrackChain : IWaveProvider
                 if (read > 0)
                 {
                     _current.ConsumedFrames += read / _frameBytes;
-                    long ptsMs = _current.ConsumedFrames * 1000 / _outputFormat.SampleRate;
+                    long ptsMs = PositionOf(_current);
                     _tap.Write(MemoryMarshal.Cast<byte, float>(buffer[..read]), _outputFormat.Channels, ptsMs);
                     _tap.Position(ptsMs * 1000);
                     return read;
@@ -187,6 +321,28 @@ internal sealed class TrackChain : IWaveProvider
     /// <summary>Opens one track as float32 at the output rate/channels: MF reader -> resample -> adapt.</summary>
     private TrackStream OpenStream(Track track, string path, long startMs = 0)
     {
+        var (stage, durationMs, hasDuration, sourceChannels, disposables) = BuildPipeline(path, startMs);
+        return new TrackStream(track, stage, durationMs, hasDuration, sourceChannels, disposables)
+        {
+            // A seek-opened stream starts its consumed-frame count at the seek landing point, so the
+            // reported position is absolute (the old code restarted the position at 0 after every seek).
+            StartPositionMs = startMs,
+        };
+    }
+
+    /// <summary>Absolute position (ms) of a stream: seek landing offset + consumed frames.</summary>
+    private long PositionOf(TrackStream s) =>
+        s.StartPositionMs + s.ConsumedFrames * 1000 / _outputFormat.SampleRate;
+
+    /// <summary>
+    /// Builds the decode pipeline for one file: MF reader -> resample -> depth/channel adaptation.
+    /// <paramref name="startMs"/> uses Media Foundation's Position-based seek (decoded-output byte
+    /// space) — accurate for PCM-like formats, unreliable for MP3 (which seeks via discard-read
+    /// instead; see <see cref="Seek"/>). Pass 0 to build from the beginning.
+    /// </summary>
+    private (IWaveProvider Stage, long DurationMs, bool HasDuration, int SourceChannels, List<IDisposable> Disposables)
+        BuildPipeline(string path, long startMs)
+    {
         var reader = new MediaFoundationReader(path,
             new MediaFoundationReader.MediaFoundationReaderSettings { RequestFloatOutput = true });
         try
@@ -200,7 +356,6 @@ internal sealed class TrackChain : IWaveProvider
                 hasDuration = true;
             }
 
-            // Seek to the start position in native bytes (MediaFoundationReader.Position is settable).
             if (startMs > 0 && fmt.AverageBytesPerSecond > 0)
             {
                 long startBytes = startMs * fmt.AverageBytesPerSecond / 1000;
@@ -225,7 +380,7 @@ internal sealed class TrackChain : IWaveProvider
                 stage = new FloatChannelAdapter(stage, _outputFormat.Channels);
 
             Diag.Log($"TrackChain opened '{path}': {fmt.SampleRate} Hz, {fmt.Channels} ch, {fmt.BitsPerSample} bit, {(hasDuration ? durationMs + " ms" : "no duration")}");
-            return new TrackStream(track, stage, durationMs, hasDuration, fmt.Channels, disposables);
+            return (stage, durationMs, hasDuration, fmt.Channels, disposables);
         }
         catch (Exception ex)
         {
@@ -364,6 +519,11 @@ internal sealed class TrackChain : IWaveProvider
         public long DurationMs;
         public bool HasDuration;
         public long ConsumedFrames; // frames consumed at the output rate
+
+        /// <summary>Position (ms) at which this stream was opened — the landing point of a seek,
+        /// 0 for a normal open. Position reporting is absolute, so a seeked track does not restart
+        /// its displayed position at zero.</summary>
+        public long StartPositionMs;
         public int SourceChannels;  // native channels of the decoded stream
         private readonly List<IDisposable> _disposables;
 

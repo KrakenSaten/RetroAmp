@@ -26,4 +26,9 @@
     <ProjectReference Include="..\RetroAmp.Core\RetroAmp.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Test access to the internal audio pipeline (TrackChain seek/discard logic). -->
+    <InternalsVisibleTo Include="RetroAmp.Audio.Tests" />
+  </ItemGroup>
+
 </Project>

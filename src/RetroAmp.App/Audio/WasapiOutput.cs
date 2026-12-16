@@ -150,7 +150,10 @@ public sealed class WasapiOutput : IAudioOutput
         if (!_hasItem) return;
         if (_chain.Seek(Math.Max(0, ms)))
         {
-            if (_player.PlaybackState != PlaybackState.Playing) _player.Play();
+            // Preserve the playback state: seeking must never start playback by itself
+            // (a paused track stays paused at the new position). Only a stopped player
+            // — no audio flowing at all — is restarted at the seeked position.
+            if (_player.PlaybackState == PlaybackState.Stopped) _player.Play();
         }
     }
 
