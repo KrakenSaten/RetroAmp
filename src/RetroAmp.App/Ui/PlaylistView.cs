@@ -30,6 +30,10 @@ public sealed class PlaylistView : Control
     private long _lastClickTime;
 
     private const double HeaderHeight = 18;
+    // Bezel inset of the inner rect (see Render). Row 0 begins at BezelInset + HeaderHeight,
+    // so hit-testing must use that same offset or every row is misaligned by the inset.
+    private const double BezelInset = 3;
+    private double ListTop => BezelInset + HeaderHeight;
     private double RowHeight => Dims.RowHeight;
 
     public PlaylistView()
@@ -74,7 +78,7 @@ public sealed class PlaylistView : Control
 
     private int HitIndex(Point p)
     {
-        double y = p.Y - HeaderHeight + _scroll;
+        double y = p.Y - ListTop + _scroll;
         if (y < 0 || Count == 0) return -1;
         int i = (int)(y / RowHeight);
         return i < Count ? i : -1;
@@ -82,7 +86,7 @@ public sealed class PlaylistView : Control
 
     private int InsertIndex(double y)
     {
-        double contentY = y - HeaderHeight + _scroll;
+        double contentY = y - ListTop + _scroll;
         if (Count == 0) return 0;
         if (contentY < 0) return 0;
         int hit = (int)(contentY / RowHeight);
@@ -187,7 +191,7 @@ public sealed class PlaylistView : Control
         LcdDisplay.DrawBezel(context, new Rect(0, 0, w, h), 6);
         context.DrawRectangle(RetroColors.Brush(Color.Parse("#020503")), null, new Rect(1.5, 1.5, w - 3, h - 3), 4.5);
 
-        var inner = new Rect(3, 3, w - 6, h - 6);
+        var inner = new Rect(BezelInset, BezelInset, w - 2 * BezelInset, h - 2 * BezelInset);
         using (context.PushClip(inner))
         {
             DrawHeader(context, inner);

@@ -61,20 +61,16 @@ public class MainWindow : Window
         // hit-tests and requires AllowDrop on the first Interactive ancestor); the flag
         // is inherited, so setting it on the window covers the whole deck.
         DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragEnterEvent, OnDragEnter);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
         AddHandler(DragDrop.DropEvent, OnDrop);
 
-        // INPUT PROBE (diagnostics): log every pointer/key event that reaches the visual
-        // tree, regardless of hit target or handled state. Remove once the add-path bug is found.
-        AddHandler(Avalonia.Input.InputElement.PointerPressedEvent,
-            (s, e) => Diag.Log($"InputProbe: pointer pressed at {e.GetPosition(this)}, source={e.Source?.GetType().Name ?? "null"}"),
-            Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble);
-        AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent,
-            (s, e) => Diag.Log($"InputProbe: pointer released at {e.GetPosition(this)}, source={e.Source?.GetType().Name ?? "null"}"),
-            Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble);
-        AddHandler(Avalonia.Input.InputElement.KeyDownEvent,
-            (s, e) => Diag.Log($"InputProbe: key down {e.Key}"),
-            Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble);
+        // TEMPORARY drag-and-drop diagnostics: the owner's Explorer drop test failed even
+        // though AllowDrop is set, so log the runtime conditions Avalonia's Win32 OLE drop
+        // target requires (an STA UI thread, the drag-device service and inherited AllowDrop)
+        // plus every drag event that actually arrives. Remove once DnD is confirmed fixed.
+        LogDragDropDiagnostics();
 
         // Winamp keys work regardless of focus.
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
@@ -106,10 +102,47 @@ public class MainWindow : Window
         }
     }
 
+    private bool _dragOverLogged;
+
+    private void OnDragEnter(object? sender, DragEventArgs e)
+    {
+        // Fires once when a drag enters the drop target — the key signal that OLE drag
+        // events are reaching Avalonia at all (as opposed to being blocked upstream).
+        Diag.Log($"DnD: DragEnter arrived (items={e.DataTransfer.Items.Count})");
+        e.DragEffects = DragDropEffects.Copy;
+    }
+
     private void OnDragOver(object? sender, DragEventArgs e)
     {
         // Explorer drops files/folders; accept anything that can carry them.
         e.DragEffects = DragDropEffects.Copy;
+        if (!_dragOverLogged)
+        {
+            _dragOverLogged = true;
+            Diag.Log("DnD: DragOver arrived (first of a drag)");
+        }
+    }
+
+    private void OnDragLeave(object? sender, DragEventArgs e)
+    {
+        Diag.Log("DnD: DragLeave arrived");
+        _dragOverLogged = false;
+    }
+
+    /// <summary>
+    /// Temporary drag-and-drop diagnostics. Avalonia's Win32 backend only registers the
+    /// window as an OLE drop target when <c>OleContext.Current</c> is non-null, which
+    /// requires the UI thread to be STA; <c>DragDropDevice</c> then only raises events when
+    /// the hit element's first <c>Interactive</c> ancestor allows drops. Log the runtime
+    /// state of all of that so an Explorer drop test yields actionable evidence.
+    /// </summary>
+    private void LogDragDropDiagnostics()
+    {
+        var t = System.Threading.Thread.CurrentThread;
+        Diag.Log($"DnD diag: thread={t.ManagedThreadId} apartment={t.GetApartmentState()} " +
+                 $"uiThread={Avalonia.Threading.Dispatcher.UIThread.CheckAccess()} " +
+                 $"allowDrop(window)={DragDrop.GetAllowDrop(this)} " +
+                 $"allowDrop(deck)={DragDrop.GetAllowDrop(_deck)}");
     }
 
     private void OnDrop(object? sender, DragEventArgs e)
