@@ -330,4 +330,54 @@ public class PlaybackControllerTest : IDisposable
         Assert.Equal(0L, _output.PositionMs);
         Assert.Equal(0, _engine.State.Current);
     }
+
+    [Fact]
+    public void PlayPausePressedWithEmptyPlaylistAsksForFiles()
+    {
+        // The transport button doubles as the "open files" affordance when nothing is loaded.
+        Assert.False(_engine.PlayPausePressed(0));
+    }
+
+    [Fact]
+    public void PlayPauseButtonTogglesWithoutRestartingPlayback()
+    {
+        // Regression (M2.1): the transport button must behave exactly like the glyph, the Space
+        // key, the media keys and the tray menu — pause while playing, never restart the track.
+        string a = MakeTrackFile("a.mp3");
+        _engine.AddPaths(new[] { a }, PlaybackController.AddMode.Never);
+        WaitUntil(() => _engine.State.Tracks.Count == 1);
+        Assert.Equal(PlayState.Stopped, _engine.State.PlayState);
+
+        // Stopped: starts playback.
+        Assert.True(_engine.PlayPausePressed(0));
+        WaitUntil(() => _engine.State.PlayState == PlayState.Playing);
+
+        // Playing: pauses at the current position — no SeekTo(0) restart.
+        _output.PositionMs = 42_000;
+        Assert.True(_engine.PlayPausePressed(0));
+        WaitUntil(() => _engine.State.PlayState == PlayState.Paused);
+        Assert.Equal(42_000L, _output.PositionMs); // the position survived the pause
+
+        // Paused: resumes.
+        Assert.True(_engine.PlayPausePressed(0));
+        WaitUntil(() => _engine.State.PlayState == PlayState.Playing);
+    }
+
+    [Fact]
+    public void PlayPressedFromPausedResyncsStateImmediately()
+    {
+        // Regression (M2.1): resuming through the play path must update the engine state in the
+        // same call — the glyph/LED must not stay on "paused" while audio is actually playing.
+        string a = MakeTrackFile("a.mp3");
+        _engine.AddPaths(new[] { a }, PlaybackController.AddMode.IfStopped);
+        WaitUntil(() => _engine.State.Tracks.Count == 1);
+        WaitUntil(() => _engine.State.PlayState == PlayState.Playing);
+
+        _engine.TogglePause();
+        WaitUntil(() => _engine.State.PlayState == PlayState.Paused);
+
+        _engine.PlayPressed(0);
+        WaitUntil(() => _engine.State.PlayState == PlayState.Playing);
+        Assert.True(_output.IsPlaying);
+    }
 }

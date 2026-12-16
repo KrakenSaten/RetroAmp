@@ -272,6 +272,7 @@ public sealed class PlaybackController : IDisposable
         {
             case PlayState.Paused:
                 _output.Resume();
+                SyncPlayState(); // keep engine state (and the UI glyph) in step with the actual output state
                 return true;
             case PlayState.Playing:
                 _output.SeekTo(0);

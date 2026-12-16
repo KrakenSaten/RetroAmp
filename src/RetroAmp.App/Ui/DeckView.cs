@@ -96,7 +96,9 @@ public sealed class DeckView : Panel
         _btnPrev.ContentControl = new TransportGlyph { Icon = TransportIcon.Prev };
         _btnPlay = MakeButton(() =>
         {
-            if (!engine.PlayPressed(Vm.FocusIndex())) OpenFiles?.Invoke();
+            // Toggle play/pause — the same semantics as the glyph, Space, the media keys and the
+            // tray menu: start when stopped, pause/resume otherwise. False = empty playlist.
+            if (!engine.PlayPausePressed(Vm.FocusIndex())) OpenFiles?.Invoke();
         }, accent: RetroColors.Brush(RetroColors.Amber));
         _btnPlay.ContentControl = _playGlyph;
         _btnStop = MakeButton(() => engine.Stop());
