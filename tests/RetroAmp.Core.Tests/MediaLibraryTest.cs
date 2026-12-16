@@ -118,4 +118,25 @@ public class MediaLibraryTest : IDisposable
         Assert.Equal(native, MediaLibrary.NormalizePath("C:/Musikk/a.mp3"));
         Assert.Equal(native, MediaLibrary.NormalizePath("file:///C:/Musikk/a.mp3"));
     }
+
+    [Fact]
+    public void ProjectStoragePathAcceptsFileAndFolderUris()
+    {
+        // Regression (M1 defect): folder-picker results were gated on `Uri.IsFile`, but Uri.IsFile
+        // is a *scheme* check — true for every file:// URI, folders included — so the guard
+        // silently discarded every folder selection. Picker paths must be accepted unconditionally
+        // and projected to a local filesystem path.
+        var file = new Uri("file:///C:/Musikk/song.mp3");
+        var folder = new Uri("file:///C:/Musikk");
+
+        // The trap: a folder URI still reports IsFile == true, so IsFile cannot distinguish a file
+        // from a folder and must never be used as an acceptance gate.
+        Assert.True(file.IsFile);
+        Assert.True(folder.IsFile);
+
+        // Both file and folder URIs are accepted and projected to their local path (not the URI text).
+        Assert.Equal(@"C:\Musikk\song.mp3", MediaLibrary.ProjectStoragePath(file));
+        Assert.Equal(@"C:\Musikk", MediaLibrary.ProjectStoragePath(folder));
+        Assert.Null(MediaLibrary.ProjectStoragePath(null));
+    }
 }

@@ -186,6 +186,17 @@ public sealed class MediaLibrary
         return p.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
     }
 
+    /// <summary>
+    /// Projects a StorageProvider path (a file:// <see cref="Uri"/>) to a local filesystem path.
+    /// Note: <see cref="Uri.IsFile"/> is a <em>scheme</em> check — it is true for every file:// URI,
+    /// folders included — so it must not be used to tell files from folders. Picker results are
+    /// therefore accepted unconditionally and only the local path is extracted.
+    /// </summary>
+    public static string? ProjectStoragePath(Uri? uri)
+    {
+        return uri is { } p ? (p.IsFile ? p.LocalPath : p.ToString()) : null;
+    }
+
     /// <summary>UTF-8 when valid, else Windows-1252 (common for older .m3u files from Windows).</summary>
     public static string DecodeBytes(byte[] bytes)
     {

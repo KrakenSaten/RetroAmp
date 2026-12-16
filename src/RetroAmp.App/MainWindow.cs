@@ -198,7 +198,7 @@ public class MainWindow : Window
                 FileTypeFilter = new[] { audioFilter, listFilter, allFilter },
             });
             var paths = result
-                .Select(item => item.Path is { } p ? (p.IsFile ? p.LocalPath : p.ToString()) : null)
+                .Select(item => MediaLibrary.ProjectStoragePath(item.Path))
                 .Where(p => !string.IsNullOrEmpty(p))
                 .Cast<string>()
                 .ToList();
@@ -224,11 +224,11 @@ public class MainWindow : Window
             Diag.Log($"OpenFolder: {result.Count} selected");
             foreach (var folder in result)
             {
-                // The folder picker only returns folders. Note: Uri.IsFile is a scheme check
-                // (true for every file:// URI, folders included) — it must not gate this.
-                if (folder.Path is { } p)
+                // The folder picker only returns folders. Uri.IsFile is a scheme check (true for
+                // every file:// URI, folders included), so the path is accepted unconditionally.
+                var localPath = MediaLibrary.ProjectStoragePath(folder.Path);
+                if (localPath != null)
                 {
-                    var localPath = p.IsFile ? p.LocalPath : p.ToString();
                     Diag.Log($"OpenFolder: adding {localPath}");
                     _engine.AddFolder(localPath);
                 }
