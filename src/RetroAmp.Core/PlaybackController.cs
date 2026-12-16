@@ -100,6 +100,10 @@ public sealed class PlaybackController : IDisposable
     private volatile bool _loaded;
     private int _failures;
     private CancellationTokenSource? _saveCts;
+    /// <summary>Serialises every settings/playlist write incl. its state snapshot (see SaveSettings).</summary>
+    private readonly object _storeGate = new();
+    /// <summary>Makes EngineState read-modify-write updates atomic (see Update).</summary>
+    private readonly object _stateGate = new();
     private CancellationTokenSource? _infoCts;
     private CancellationTokenSource? _durationCts;
 
@@ -169,9 +173,15 @@ public sealed class PlaybackController : IDisposable
 
     private void Update(Func<EngineState, EngineState> f)
     {
-        var next = f(_state);
-        if (ReferenceEquals(next, _state)) return;
-        _state = next;
+        // _stateGate: Update runs on the UI thread and on background tasks (initial load, duration
+        // probing); the read-modify-write must be atomic or concurrent updates get lost (observed
+        // as corrupted state combinations under thread-pool contention). f is a pure record
+        // transform; Post is deliberately outside the lock.
+        lock (_stateGate)
+        {
+            var next = f(_state);
+            if (!ReferenceEquals(next, _state)) _state = next;
+        }
         Post(() => StateChanged?.Invoke(_state));
     }
 
@@ -621,9 +631,16 @@ public sealed class PlaybackController : IDisposable
 
     private void SaveSettings()
     {
-        lock (_knownFolders)
+        // _storeGate serialises every persistence write and the state snapshot inside it: a slow
+        // in-flight write can then never complete after a newer one and roll settings back
+        // (observed as intermittent loss of volume/repeat under thread-pool contention, where the
+        // duration-probe flush and UI-thread saves raced).
+        lock (_storeGate)
         {
-            _store.SaveSettings(_state.ToSettings(_knownFolders.ToList()));
+            lock (_knownFolders)
+            {
+                _store.SaveSettings(_state.ToSettings(_knownFolders.ToList()));
+            }
         }
     }
 
@@ -637,8 +654,11 @@ public sealed class PlaybackController : IDisposable
             try
             {
                 await Task.Delay(500, cts.Token);
-                var text = M3u.Write(_state.Tracks);
-                await Task.Run(() => _store.SavePlaylist(text), cts.Token);
+                lock (_storeGate)
+                {
+                    var text = M3u.Write(_state.Tracks);
+                    _store.SavePlaylist(text);
+                }
             }
             catch (OperationCanceledException)
             {
@@ -652,10 +672,13 @@ public sealed class PlaybackController : IDisposable
     {
         if (!_loaded) return;
         _saveCts?.Cancel();
-        var text = M3u.Write(_state.Tracks);
-        SaveSettings();
-        try { _store.SavePlaylist(text); }
-        catch (Exception) { /* best effort on exit */ }
+        lock (_storeGate)
+        {
+            var text = M3u.Write(_state.Tracks);
+            SaveSettings();
+            try { _store.SavePlaylist(text); }
+            catch (Exception) { /* best effort on exit */ }
+        }
     }
 
     public void Dispose()
