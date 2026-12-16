@@ -56,21 +56,14 @@ public class MainWindow : Window
             Title = string.IsNullOrEmpty(title) ? "RetroAmp" : $"{title} - RetroAmp";
         Content = _deck;
 
-        // Drag and drop from Explorer: files, folders and playlists.
-        // Avalonia only raises drag events on elements that allow drops (DragDropDevice
-        // hit-tests and requires AllowDrop on the first Interactive ancestor); the flag
-        // is inherited, so setting it on the window covers the whole deck.
+        // Drag and drop from Explorer: files, folders and playlists. Avalonia only raises
+        // drag events on elements that allow drops (DragDropDevice hit-tests and requires
+        // AllowDrop on the first Interactive ancestor); the flag is inherited, so setting it
+        // on the window covers the whole deck. DragOver accepts the drop; OnDrop extracts
+        // the paths (see CollectPaths).
         DragDrop.SetAllowDrop(this, true);
-        AddHandler(DragDrop.DragEnterEvent, OnDragEnter);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
-        AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
         AddHandler(DragDrop.DropEvent, OnDrop);
-
-        // TEMPORARY drag-and-drop diagnostics: the owner's Explorer drop test failed even
-        // though AllowDrop is set, so log the runtime conditions Avalonia's Win32 OLE drop
-        // target requires (an STA UI thread, the drag-device service and inherited AllowDrop)
-        // plus every drag event that actually arrives. Remove once DnD is confirmed fixed.
-        LogDragDropDiagnostics();
 
         // Winamp keys work regardless of focus.
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
@@ -102,95 +95,69 @@ public class MainWindow : Window
         }
     }
 
-    private bool _dragOverLogged;
-
-    private void OnDragEnter(object? sender, DragEventArgs e)
-    {
-        // Fires once when a drag enters the drop target — the key signal that OLE drag
-        // events are reaching Avalonia at all (as opposed to being blocked upstream).
-        Diag.Log($"DnD: DragEnter arrived (items={e.DataTransfer.Items.Count})");
-        e.DragEffects = DragDropEffects.Copy;
-    }
-
     private void OnDragOver(object? sender, DragEventArgs e)
     {
-        // Explorer drops files/folders; accept anything that can carry them.
+        // Accept the drop: Explorer files/folders are copied into the playlist.
         e.DragEffects = DragDropEffects.Copy;
-        if (!_dragOverLogged)
-        {
-            _dragOverLogged = true;
-            Diag.Log("DnD: DragOver arrived (first of a drag)");
-        }
-    }
-
-    private void OnDragLeave(object? sender, DragEventArgs e)
-    {
-        Diag.Log("DnD: DragLeave arrived");
-        _dragOverLogged = false;
-    }
-
-    /// <summary>
-    /// Temporary drag-and-drop diagnostics. Avalonia's Win32 backend only registers the
-    /// window as an OLE drop target when <c>OleContext.Current</c> is non-null, which
-    /// requires the UI thread to be STA; <c>DragDropDevice</c> then only raises events when
-    /// the hit element's first <c>Interactive</c> ancestor allows drops. Log the runtime
-    /// state of all of that so an Explorer drop test yields actionable evidence.
-    /// </summary>
-    private void LogDragDropDiagnostics()
-    {
-        var t = System.Threading.Thread.CurrentThread;
-        Diag.Log($"DnD diag: thread={t.ManagedThreadId} apartment={t.GetApartmentState()} " +
-                 $"uiThread={Avalonia.Threading.Dispatcher.UIThread.CheckAccess()} " +
-                 $"allowDrop(window)={DragDrop.GetAllowDrop(this)} " +
-                 $"allowDrop(deck)={DragDrop.GetAllowDrop(_deck)}");
     }
 
     private void OnDrop(object? sender, DragEventArgs e)
     {
         e.Handled = true;
-        var paths = new List<string>();
-        CollectPaths(e.DataTransfer.Items, paths);
-        Diag.Log($"Drop: {e.DataTransfer.Items.Count} item(s), {paths.Count} path(s): {string.Join("; ", paths)}");
-        if (paths.Count == 0)
+        try
         {
-            Diag.Log("Drop: no usable paths in the drop data");
-            return;
-        }
+            var paths = CollectPaths(e.DataTransfer);
+            Diag.Log($"Drop: {paths.Count} path(s): {string.Join("; ", paths)}");
+            if (paths.Count == 0)
+            {
+                Diag.Log("Drop: no usable paths in the drop data");
+                return;
+            }
 
-        var files = new List<string>();
-        foreach (var path in paths)
-        {
-            if (Directory.Exists(path)) _engine.AddFolder(path);
-            else if (File.Exists(path)) files.Add(path);
+            var files = new List<string>();
+            foreach (var path in paths)
+            {
+                if (Directory.Exists(path)) _engine.AddFolder(path);
+                else if (File.Exists(path)) files.Add(path);
+            }
+            if (files.Count > 0)
+            {
+                Diag.Log($"Drop: adding {files.Count} file(s)");
+                _engine.AddPaths(files, PlaybackController.AddMode.IfStopped);
+            }
         }
-        if (files.Count > 0)
+        catch (Exception ex)
         {
-            Diag.Log($"Drop: adding {files.Count} file(s)");
-            _engine.AddPaths(files, PlaybackController.AddMode.IfStopped);
+            Diag.Log("Drop failed: " + ex);
         }
     }
 
     /// <summary>
-    /// Collects local paths from the drop items: storage items (files/folders), plain path strings
-    /// and uri-list text.
+    /// Extracts local filesystem paths from a drop. Avalonia surfaces Explorer's file and folder
+    /// items (CF_HDROP, or shell virtual files) as DataTransferItem wrappers around IStorageItem,
+    /// so the paths must be read through the typed DataFormat.File accessor (TryGetFiles) —
+    /// type-testing the wrapper itself never matches. The same ProjectStoragePath projection the
+    /// pickers use keeps file and folder URIs consistent; a text fallback covers sources that
+    /// place file:// URIs on the text format instead.
     /// </summary>
-    private static void CollectPaths(System.Collections.IEnumerable items, List<string> paths)
+    private static List<string> CollectPaths(IDataTransfer dataTransfer)
     {
-        foreach (var item in items)
+        var paths = new List<string>();
+        IStorageItem[]? dropped = dataTransfer.TryGetFiles();
+        if (dropped != null)
         {
-            switch (item)
+            foreach (var item in dropped)
             {
-                case Avalonia.Platform.Storage.IStorageItem storage:
-                    if (storage.Path is { IsFile: true } uri) paths.Add(uri.LocalPath);
-                    break;
-                case string text:
-                    AddTextPaths(text, paths);
-                    break;
-                case System.Collections.IEnumerable nested when item is not string:
-                    CollectPaths(nested, paths);
-                    break;
+                var path = MediaLibrary.ProjectStoragePath(item.Path);
+                if (!string.IsNullOrEmpty(path)) paths.Add(path);
             }
         }
+        if (paths.Count == 0)
+        {
+            var text = dataTransfer.TryGetText();
+            if (!string.IsNullOrEmpty(text)) AddTextPaths(text, paths);
+        }
+        return paths;
     }
 
     private static void AddTextPaths(string text, List<string> paths)
