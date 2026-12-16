@@ -85,6 +85,26 @@ Plus two documented M1 leftovers that belong to M2 polish:
 - MilkDrop/projectM (M3, native toolchain).
 - Device-change-while-playing handling (edge case; revisit if the owner hits it).
 
+## M3 — Project Renaissance (started 2026-12-16 night)
+
+Owner mission (pasted ~20:21): M2.1 playback corrections + M3 visualization
+renaissance. Authoritative continuation record: `docs/M3_EXECUTION.md`.
+
+- **WP A (M2.1) — VERIFIED**: transport-button pause/resume, state-preserving
+  seek, async discard-read MP3 seek (NAudio Position-seek broken for MP3,
+  probe-verified), absolute post-seek position, slider drag guards.
+  Commits `175eb9b`, `046cd4e`, `4332247`. Suite 81/81; live smoke passed;
+  rollback copy at `publish/rollback-m2.1`.
+- **WP B (visualization architecture) — VERIFIED**: `Visualization/` layer
+  (families/registry/contracts), Veldrid 4.9 + D3D11 offscreen render with
+  pixel blit, fault isolation (any GPU failure latches to Iris, never
+  crashes), AURORA as first RetroAmp Original, fourth mode wired.
+  `InitAnalyzer` wiring fix completed the dead PCM→analysis→draw chain
+  (= WP C). Commits `377913b` (persistence/state race fix) and `322bd91`.
+  Suite 83/83 ×3; live smoke: AURORA renders + analyzer reacts to real
+  audio + playback uninterrupted; owner state files restored identical.
+- Next: WP D (MilkDrop Heritage / projectM ARM64 evaluation, time-boxed).
+
 ## Notes
 - Do NOT modify the owner's music files; test audio lives in `%TEMP%\retroamp-test-audio`.
 - Android reference `C:\dev\RetroAmp` is read-only.

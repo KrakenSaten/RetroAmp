@@ -328,3 +328,31 @@ owner's desktop acceptance.**
   fell back to the drawn disc and plain titles, exactly like the Android original when a file
   carries no tags.
 
+## M2.1 + M3 WP A–C (2026-12-16 night)
+
+Owner mission: M2.1 playback corrections + M3 visualization renaissance. Details and evidence:
+`docs/M3_EXECUTION.md` (authoritative continuation record).
+
+- M2.1 (WP A) — VERIFIED, commits `175eb9b` / `046cd4e` / `4332247`: transport button
+  pause/resume; seek never changes playback state; MP3 seek via async sequential discard-read
+  (NAudio 3.3.0 `MediaFoundationReader.Position` probe-verified broken for MP3 — landings off
+  by up to +232 s); absolute post-seek position (`StartPositionMs`); slider drag guards.
+  Suite 81/81; live smoke passed; rollback copy `publish/rollback-m2.1`.
+- Persistence race — fixed, commit `377913b`: unsynchronised `EngineState` read-modify-write +
+  unserialised snapshot-then-write settings/playlist paths let a stale write roll settings back
+  under thread-pool contention (repro harness: 2/24 failures before, 0/24 after). `_stateGate`
+  + `_storeGate`.
+- M3 WP B (+ C) — VERIFIED, commit `322bd91`: `Visualization/` layer (family model, registry
+  keyed by persisted `VisMode`, CPU/GPU contracts), Veldrid 4.9 + D3D11 offscreen rendering with
+  pixel blit (readback 0.25–0.89 ms/frame at up to 4K), project-wide lazy GPU backend with
+  background warm-up, fault isolation (any GPU failure latches to Iris — verified live, never
+  crashes, playback untouched), AURORA (first RetroAmp Original, audio-reactive shader), fourth
+  mode. `InitAnalyzer` was never called → every visualisation was dead glass; fixed, completing
+  the PCM→analysis→draw chain (WP C). Suite 83/83 ×3. Live smoke: AURORA palette + animation
+  pixel-verified, analyzer bands reacting to real music (diag), playback uninterrupted; owner
+  state files restored byte-identical.
+- Dependencies added: Veldrid 4.9.0 + explicit Newtonsoft.Json 13.0.4 pin (overrides Veldrid's
+  transitive 9.0.1, known vulnerability).
+- Next: WP D — MilkDrop Heritage (projectM ARM64 evaluation, time-boxed; Iris is the documented
+  fallback).
+

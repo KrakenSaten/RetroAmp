@@ -25,8 +25,8 @@ complete visualization management, native ARM64, offline operation.
 | WP | Scope | Priority | Status |
 |----|-------|----------|--------|
 | A | M2.1 playback corrections (Play/Pause, seek, slider) | P0 | VERIFIED |
-| B | Visualization architecture (3 families, modular) | P1 | PENDING |
-| C | Real-time audio analysis (PCM → visualizations) | P1 | PENDING |
+| B | Visualization architecture (3 families, modular) | P1 | VERIFIED |
+| C | Real-time audio analysis (PCM → visualizations) | P1 | VERIFIED (completed by WP B) |
 | D | MilkDrop Heritage (engine evaluation + presets) | P1 | PENDING |
 | E | RetroAmp Originals rendering architecture | P2 | PENDING |
 | F | Crystal Nexus (flagship original visualization) | P2 | PENDING |
@@ -150,6 +150,16 @@ ACM availability, discard throughput). Owner music accessed read-only only.
 - Garbage-sample quirk (finding 5): production reads are playback-sized;
   documented as a known NAudio/MF limitation. Any probe ground truth must use
   small chunks + garbage retries.
+- 2026-12-16 (WP B): GPU presentation = offscreen render + pixel blit
+  (revised from the child-HWND swapchain plan after readback measurement:
+  0.25–0.89 ms/frame at up to 4K — blit wins on simplicity and risk).
+- 2026-12-16 (WP B): fault isolation policy — every GPU failure latches to
+  IRIS with a diag entry; a visualization fault must never crash the app or
+  touch playback. Verified live during the smoke.
+- 2026-12-16 (WP B): persistence/state serialisation — `_stateGate` (atomic
+  EngineState read-modify-write) + `_storeGate` (snapshot+write serialised);
+  fixes settings rollback under contention (repro 2/24 → 0/24). Commit
+  `377913b`.
 
 ## Completed commits (this session)
 
@@ -157,6 +167,11 @@ ACM availability, discard throughput). Owner music accessed read-only only.
   the track (+ resume-resync, 3 regression tests).
 - `046cd4e` fix(m2.1): correct seeking — async discard-read MP3 seek,
   state-preserving SeekTo, absolute post-seek position (6 new tests).
+- `377913b` fix(core): serialise engine state updates and persistence
+  writes (settings-rollback race; repro 2/24 → 0/24).
+- `322bd91` feat(vis): visualization architecture — families, registry,
+  D3D11 backend, AURORA (+ completes the WP C PCM→visualisation chain;
+  suite 83/83).
 
 ## Verification evidence
 
@@ -188,9 +203,181 @@ ACM availability, discard throughput). Owner music accessed read-only only.
 
 ## Next concrete action
 
-1. Read the full mission text (pasted sections 5–18, elided in chat) to fix
-   the M3 work-package definitions before starting WP B.
-2. WP B: visualization architecture (3 families, modular) — inspect the
-   existing vis stubs in the repo first.
+1. **WP D — MilkDrop Heritage**: read the full mission text
+   (`AppData\Local\hermes\composer-pastes\pasted_content_2026-12-16_20-21-04-000_d88b73.txt`,
+   sections 5–18) for the MilkDrop/preset requirements, then evaluate
+   projectM on ARM64 (the Android reference uses JNI `libprojectM-4` +
+   8 bundled `.milk` presets). Time-boxed; Iris remains the documented
+   fallback if no viable ARM64 engine exists.
+2. WP E/F follow (Originals rendering architecture is already in place via
+   WP B; Crystal Nexus builds on `GpuBackend` + the `IGpuVisualization`
+   contract).
 3. Keep this file updated per work package; morning report in Norwegian
    Bokmål at mission end, ending with Europe/Oslo date/time.
+
+---
+
+## WP B — Visualization architecture (VERIFIED)
+
+### Existing state (inspected)
+
+- `RetroAmp.Core/Analyzer.cs` (322 lines) — already WP-C-grade analysis:
+  2048-pt radix-2 FFT (pre-allocated, zero per-frame allocation), 64 log
+  bands (36 Hz–17 kHz, pink-noise tilt, attack/fall smoothing), peak-hold,
+  triggered waveform + 3-frame trail, per-channel VU ballistics, bass/treble/
+  level envelopes, bass-flux beat detection, Silent/HasSignal gating. Fed by
+  `PcmTap` (real decoded PCM from the playback thread).
+- `RetroAmp.App/Ui/VisualizerPanel.cs` + `VisRenderer.cs` — CPU-drawn (Avalonia
+  `DrawingContext`) retro modes: SPEKTRUM / OSCILLOSKOP / IRIS, 16 ms frame
+  loop that halts when silent, real-audio driven. This is the seed of the
+  **Retro Classics** family.
+- Android reference (`C:\dev\RetroAmp`, read-only): `ui/vis/` has
+  Analyzer.kt (ported 1:1), Visualizer.kt and **MilkDrop.kt — a JNI bridge to
+  libprojectM-4** (`System.loadLibrary("projectM-4")`) plus 8 bundled `.milk`
+  presets (assets/milkdrop). The Windows port skipped MilkDrop ("native
+  dependency") — WP D evaluates projectM on ARM64.
+- Engine state already carries `VisMode`/`VisPreset`/`VisAuto` (persisted);
+  `CycleVisMode`/`StepVisPreset`/`ToggleVisAuto` exist; DeckView has mode
+  buttons + expanded-mode toggle.
+
+### GPU capability probes (2026-12-16, this machine, scratch/gpuprobe)
+
+- System: `vulkan-1.dll`, `d3d11.dll`, `opengl32.dll`, `d3dcompiler_47.dll`
+  all present; NVIDIA RTX Spark N1X (Blackwell), driver 32.0.16.2147.
+- Published app process loads `av_libGLESv2.dll` (ANGLE), `d3d11.dll`,
+  `d3dcompiler_47.dll` — Avalonia's GPU path initializes in the interactive
+  session (M0's headless ANGLE stall does not apply here).
+- Veldrid 4.9.0 probe (offscreen, no window):
+  - `IsBackendSupported`: D3D11 ✓, Vulkan ✓, OpenGL ✓.
+  - Vulkan device creation ✓ (DriverName NVIDIA, 621.47) — but shaders need a
+    SPIR-V toolchain (not assumed present).
+  - **D3D11 full render ✓**: device (67 ms warm; 16.4 s first-in-process cold
+    driver init — production warms the GPU via ANGLE at startup anyway),
+    HLSL compile via d3dcompiler ✓, offscreen draw ✓, readback pixel
+    (25,229,102,255) ≈ expected ✓.
+  - Gotcha: empty vertex layout / VB-less draw → E_INVALIDARG in Veldrid
+    D3D11; standard vertex-buffer draws work.
+  - Dependency note: Veldrid 4.9.0 pulls Newtonsoft.Json 9.0.1 (known high
+    severity) — override with a pinned modern version in the App csproj.
+
+### Decision — rendering architecture
+
+- **RetroAmp Originals backend: Veldrid 4.9 + D3D11**, rendered **offscreen
+  and blitted as pixels** (BGRA8 writeable bitmap via `Lock`/`ILockedFramebuffer`,
+  memcpy from the D3D11 target). Revised during implementation: the original
+  plan (Win32 child-HWND swapchain parented to the Avalonia window) was dropped
+  after measuring readback at 0.25–0.89 ms/frame up to 3840×2160 — the blit is
+  far cheaper than child-HWND parenting complexity/risk in Avalonia, keeps one
+  rendering surface, and avoids resize/focus/z-order edge cases. Rationale
+  retained: verified on target hardware, thin HAL (no game engine), HLSL via
+  the system d3dcompiler, AnyCPU IL → native ARM64 execution, self-contained
+  publish compatible. Vulkan documented as fallback (needs SPIR-V generation
+  at build time).
+- **Retro Classics** stay CPU-drawn (Avalonia `DrawingContext`) — 2D retro
+  modes are cheap and already accepted; GPU compositing of the UI is free.
+- **MilkDrop Heritage**: WP D evaluation (projectM ARM64 feasibility); Iris
+  remains the documented fallback when no engine is available.
+- Separation (mission §5): PCM delivery (`PcmTap`, Core) / analysis
+  (`Analyzer`, Core) / rendering backends (per-family) / lifecycle
+  (`VisualizationHost`) / preset management (WP D/I) / settings
+  (engine state + settings.json) / UI integration (DeckView + panel host).
+
+### WP B implementation plan
+
+1. `Visualization/` in the App: `IVisualization` (Id/Name/Family/Author,
+   Initialize/RenderFrame/Shutdown, IsGpuSurface), `VisualizationRegistry`,
+   `VisualizationHost` (lifecycle: frame loop, idle-stop, DPI, size, backend
+   dispatch), `RetroClassicsVisualization` (wraps the existing three modes),
+   `VeldridGpuHost` (child-HWND D3D11 swapchain) + first GPU proof
+   visualization (audio-reactive, dark/atmospheric — WP F's Crystal Nexus
+   builds on this host in WP F).
+2. UI: fourth mode in `Strings.VisModes` selecting the GPU proof visual;
+   mode cycling/persistence already generic.
+3. Tests: registry (order/favourites/lock/persistence), state transitions
+   (init/shutdown/idle-stop on mode change), Analyzer response to known test
+   signals (WP C acceptance: synthetic sine/pulse via fake tap).
+4. Suite + live smoke (mode switching incl. GPU visual on the desktop,
+   playback uninterrupted) + commit + docs (`docs/visualization-architecture.md`).
+
+### WP B implementation results (2026-12-16, commit `322bd91`)
+
+Architecture as built (deviations from the plan above, all deliberate):
+
+- `Visualization/` in the App: `IVisualization.cs` (family model
+  `RetroClassics` / `MilkDropHeritage` / `RetroAmpOriginals`;
+  `IVisualization` / `ICpuVisualization` / `IGpuVisualization`;
+  `VisualizationFrame`), `VisualizationRegistry` (`CreateBuiltIn()` =
+  3 classics + AURORA; the list index **is** the persisted `VisMode`,
+  kept in sync with `Strings.VisModes` by a regression test),
+  `RetroClassicsVisualization` (per-mode wrapper around the existing
+  `VisRenderer`), `GpuBackend` (project-wide lazy Veldrid/D3D11 device,
+  background warm-up, `GpuUnavailableException`), `AuroraVisual` (first
+  RetroAmp Original: night-sky + drifting teal/violet curtains, driven by
+  the Analyzer's bass/level/treble/beat envelopes; fullscreen-triangle
+  HLSL; `B8_G8_R8_A8_UNorm` offscreen target).
+- No separate `VisualizationHost` class: `VisualizerPanel` **is** the
+  lifecycle host (registry dispatch, CPU draw vs GPU pixel blit, 16 ms
+  loop, idle-stop, DPI-aware sizing). Favourites/lock/preset management
+  are WP I scope, not built here.
+- Presentation: offscreen render + `WriteableBitmap` blit (see decision
+  revision above), not a child-HWND swapchain.
+- **Fault isolation (verified live)**: any GPU failure — device creation,
+  shader compile, pipeline binding, blit — latches to IRIS, logs to the
+  diag file and never crashes the app or touches playback. Proven during
+  the smoke when a `ResourceSet` binding bug (pipeline declared zero
+  layouts) fell back to Iris mid-run with playback uninterrupted.
+- **Dead-code wiring fix**: `DeckView` never called `VisualizerPanel.
+  InitAnalyzer`, so the analyser was never created and *every*
+  visualisation mode was dead glass. Fixed; live diag now confirms
+  `tapRate=48000`, `hasSignal=True`, bands/level reacting to real music.
+  This also completes **WP C** (PCM → analysis → drawing chain): the
+  Analyzer itself pre-existed (M2, 73-test suite incl. synthetic-signal
+  tests via the fake tap); the missing leg was the wiring.
+
+Defects found and fixed during WP B (all live-caught or probe-caught):
+
+1. HLSL: each D3D stage compiles separately — the shared input struct must
+   be defined in *both* stages (fragment shader referenced the vertex
+   shader's `VSOut` → X3000). Verified with a compile-check probe that
+   extracts the exact sources from `AuroraVisual.cs`.
+2. `GraphicsPipelineDescription` must declare the resource layouts its
+   resource sets bind (was `Array.Empty<ResourceLayout>()` → E_FAIL at
+   first bind).
+3. Persistence/state races in `PlaybackController` (commit `377913b`):
+   unsynchronised `Update` read-modify-write + unserialised
+   snapshot-then-write settings/playlist paths → stale snapshot could
+   roll settings back under contention (repro 2/24 → 0/24 with the
+   `_stateGate`/`_storeGate` fix). Found by the WP B suite run
+   (`PlaylistRoundTripsThroughTheStore`, volume 0.8 vs 0.42) — the same
+   intermittent failure that had flaked once during WP A.
+
+### WP B verification evidence
+
+- Build 0 errors / 0 warnings; suite **83/83** (Core 73 + Audio 10),
+  three consecutive clean runs (incl. one after removing temporary
+  diagnostics).
+- Repro harness (`scratch/saverace`, outside repo): 8 concurrent workers ×
+  24 iterations against the real `PlaybackController`: old code 2/24
+  failures (impossible state combinations in the written file, e.g.
+  `Volume 0.8 + Repeat true`), fixed code 0/24.
+- Published `publish/RetroAmp`: win-arm64 self-contained, PE32+ GUI,
+  machine 0xAA64, 246 files, `Veldrid.dll` + `Newtonsoft.Json.dll` (13.0.4
+  pin overrides Veldrid's transitive 9.0.1) present.
+- Live smoke on the owner's desktop (test instance; owner state files
+  restored and verified identical afterwards; no RetroAmp process left):
+  - **AURORA renders**: pixel analysis of window captures — stopped =
+    empty glass (95 % dark), playing = teal 15.5 % + violet 3.2 % + dark
+    sky (Aurora's exact shader palette), 20.8 % of pixels changing over
+    2.5 s (continuous curtain drift), no GPU-failure entries in the diag
+    log (visual active, not fallback).
+  - **Analyzer live**: diag (temporary, removed after) showed
+    `tapRate=48000 hasSignal=True` with bands moving with the music
+    (band0 0.19→0.77, level ≈0.5 during Dr. Dre); the earlier "static
+    spectrum" capture window coincided with the track's quiet intro
+    (diag confirmed band0=0.000 there) — not a defect.
+  - **Fault isolation**: induced binding failure → Iris fallback, logged,
+    playback uninterrupted, app alive.
+  - Playback unaffected throughout (diag: `Open ok; player state=Playing`).
+- Not verifiable in this session: aesthetic judgement of the visuals
+  (no vision on the local model server; pixel forensics used instead —
+  owner acceptance pending), MilkDrop/projectM on ARM64 (WP D).
