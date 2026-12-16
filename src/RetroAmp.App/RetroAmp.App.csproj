@@ -8,7 +8,13 @@
     <AssemblyName>RetroAmp</AssemblyName>
     <RootNamespace>RetroAmp.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\retroamp.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Embedded window/taskbar icon (loaded by MainWindow.LoadWindowIcon); the .ico above is the exe icon. -->
+    <EmbeddedResource Include="Assets\retroamp.png" LogicalName="retroamp.png" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />

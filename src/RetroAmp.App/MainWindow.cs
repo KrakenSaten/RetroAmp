@@ -26,6 +26,7 @@ public class MainWindow : Window
         MinWidth = 480;
         MinHeight = 320;
         Background = RetroColors.Brush(RetroColors.Frame);
+        Icon = LoadWindowIcon();
 
         // Services: store + output (with a no-device fallback) + engine + view model.
         var store = new PlaylistStore();
@@ -237,6 +238,27 @@ public class MainWindow : Window
         catch (Exception ex)
         {
             Diag.Log("OpenFolder failed: " + ex);
+        }
+    }
+
+    /// <summary>
+    /// Loads the embedded app icon for the window/taskbar. Falls back to no icon (the exe's
+    /// ApplicationIcon still applies in Explorer) if the resource is missing or undecodable.
+    /// </summary>
+    private static WindowIcon? LoadWindowIcon()
+    {
+        try
+        {
+            using var s = typeof(MainWindow).Assembly.GetManifestResourceStream("retroamp.png");
+            if (s == null) return null;
+            var bytes = new byte[s.Length];
+            s.ReadExactly(bytes);
+            return new WindowIcon(new Avalonia.Media.Imaging.Bitmap(new MemoryStream(bytes)));
+        }
+        catch (Exception ex)
+        {
+            Diag.Log("Window icon load failed: " + ex.Message);
+            return null;
         }
     }
 }
