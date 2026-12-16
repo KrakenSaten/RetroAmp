@@ -264,12 +264,12 @@ mixed selections). Together with the previously owner-verified pickers and real 
 
 | Item | Source | Status |
 |---|---|---|
-| Tag metadata (artist/album/embedded art) | deferred in steps 3/4 + `NaudioMetadataReader` | in progress |
-| Album-art rendering on the LCD (ArtView parity) | `LcdDisplay` fallback note | in progress |
-| Window/exe icon | step 5 known problem ("M2 candidate") | in progress |
-| Media keys (`WM_APPCOMMAND`/`VK_MEDIA_*`) | plan: unconditional M2 | in progress |
-| System tray | plan: unconditional M2 | in progress |
-| Context-menu compact-strip positioning | step 5 pending defect | in progress |
+| Tag metadata (artist/album/embedded art) | deferred in steps 3/4 + `NaudioMetadataReader` | **done** `086a0da` |
+| Album-art rendering on the LCD (ArtView parity) | `LcdDisplay` fallback note | **done** `086a0da` |
+| Window/exe icon | step 5 known problem ("M2 candidate") | **done** `f7066f4` |
+| Media keys (`WM_APPCOMMAND`/`VK_MEDIA_*`) | plan: unconditional M2 | **done** `dc5d22b` |
+| System tray | plan: unconditional M2 | **done** `b019e73` |
+| Context-menu compact-strip positioning | step 5 pending defect | **done** `ef52cc9` |
 
 Already delivered in M1 (no M2 work): gapless (= prefetch via the TrackChain predictor) and
 resampling (MF resampler to the mix format). Out of scope: FLAC/Opus *decode* via native
@@ -280,9 +280,40 @@ MilkDrop/projectM (M3).
 hand-rolled-1252 precedent), MP3 first (the owner's collection), unit-tested with synthetic
 containers; art decoding uses SkiaSharp (already a transitive dependency of Avalonia.Skia).
 
+## M2 implementation — DONE (2026-12-16)
+
+All six M2 items are implemented, committed locally and verified (no push / no tag / no PR):
+
+- **Tag metadata + album art** (`086a0da`): `TagReader` (Core) hand-rolls ID3v1/ID3v2.2/2.3/2.4,
+  FLAC vorbis+PICTURE and MP4 `ilst` (zero new dependencies, robust against malformed input;
+  OGG/WMA unsupported — the owner has none). `NaudioMetadataReader.ReadInfo` now returns real
+  artist/album/art on the engine's background metadata task. `LcdDisplay` renders the art with
+  Android ArtView parity (rounded 4px frame, 1.5px black stroke, ContentScale.Crop; the full
+  variant always shows the box, the slim variant only when art exists; drawn-disc fallback kept).
+  20 new unit tests with synthetic containers.
+- **Window/exe icon** (`f7066f4`): SkiaSharp-generated retro disc (RetroColors + drawn-disc motif);
+  multi-size `retroamp.ico` (16–256) via `ApplicationIcon` + embedded PNG for `Window.Icon`.
+- **Media keys** (`dc5d22b`): `WM_APPCOMMAND` window-proc subclass → play/pause, next, previous,
+  stop (per-window/foreground; global SMTC stays conditional — the M0 probe was never run).
+- **System tray** (`b019e73`): Avalonia `TrayIcon` — icon, tooltip, click-to-restore and a
+  Norwegian transport menu; best effort, disposed on close.
+- **Context-menu fix** (`ef52cc9`): the compact-strip menu button opens the menu above itself
+  (right-aligned, clamped into the deck bounds) instead of a fixed top-right point; the playlist
+  right-click is unchanged. This resolves the step-5 known problems "context menu opens at a fixed
+  position" and "no window icon yet".
+
+**Verification:** full build 0 errors / 0 warnings; suite **72/72** (68 Core incl. 20 TagReader +
+4 Audio); real-file metadata 336 files → 305 artist / 291 album / 239 art (SkiaSharp decoded 8/8
+sampled covers); published win-arm64 self-contained build (ARM64 PE32+ GUI exe, icon embedded,
+231 files); smoke launch started, opened the window with the correct title, stayed stable and
+played a track (TrackChain, state=Playing) with no crash and no Application-log error.
+Desktop-bound visual / tray / media-key acceptance remains with the owner.
+
 ## Current status
 
-**M1 accepted. M2 in progress: metadata + album art + icon + media keys + tray.**
+**M1 accepted. M2 COMPLETE — metadata + album art + icon + media keys + tray + context-menu fix,
+committed locally (`ef52cc9`) and published as a win-arm64 self-contained build. Awaiting the
+owner's desktop acceptance.**
 
 
 **Known problems (global)**

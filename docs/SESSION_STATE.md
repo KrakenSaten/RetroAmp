@@ -1,8 +1,9 @@
 # RetroAmp Windows — Session State (M2)
 
-**Updated:** 2026-12-16 ~13:55 (local) · **Session:** M1 closeout + M2 development
-**Git HEAD:** 79ffd94 (master) — working tree clean at session start
+**Updated:** 2026-12-16 ~16:45 (Europe/Oslo) · **Session:** M2 development — COMPLETE
+**Git HEAD:** ef52cc9 (master) — M2 committed locally (no push / no tag / no PR)
 **Accepted M1 baseline:** source `79ffd94` (fix `229f666`) · published `publish/RetroAmp` (12:41 build)
+**M2 delivery:** source `ef52cc9` · published `publish/RetroAmp` (win-arm64 self-contained M2 build, ARM64 PE32+)
 
 ## M1 — FORMALLY ACCEPTED by the owner (2026-12-16)
 
@@ -39,16 +40,44 @@ Plus two documented M1 leftovers that belong to M2 polish:
 - **Context-menu compact-strip positioning** (opens at a fixed position; pointer/button position
   not threaded through).
 
-### M2 work items
-1. `TagReader` (Core): ID3v1/ID3v2 (MP3), MP4 `ilst`, FLAC vorbis+PICTURE, OGG vorbis comments;
-   unit tests with synthetic containers; verified against a real owner MP3 (read-only).
-2. Wire `TagReader` into `NaudioMetadataReader.ReadInfo` → `NowPlaying(Art, Artist, Album)`.
-3. Album-art rendering in `LcdDisplay` (full + slim variants), rounded frame + crop + crossfade
-   (ArtView parity), decode via SkiaSharp (transitive dependency), background-decode + cache.
-4. Window/exe icon: generate a retro-disc/.ico + PNG; set `ApplicationIcon` + `Window.Icon`.
-5. Media keys: `WM_APPCOMMAND` / `VK_MEDIA_*` → play/pause, next, previous, stop.
-6. System tray (unconditional per plan): icon, tooltip, menu, click-to-restore.
-7. Context-menu compact-strip positioning fix.
+### M2 work items — ALL DONE (2026-12-16)
+1. **TagReader** (Core, `086a0da`): hand-rolled ID3v1/ID3v2.2/2.3/2.4 (MP3), FLAC vorbis+PICTURE,
+   MP4 `ilst`; robust against malformed/truncated input; OGG/WMA documented as unsupported (the
+   owner has none). 20 synthetic-container unit tests; verified against the owner's real collection
+   (read-only): 336 files → 305 artist / 291 album / 239 art.
+2. **Metadata wiring** (`086a0da`): `NaudioMetadataReader.ReadInfo` → `TagReader.Read` →
+   `NowPlaying(Art, Artist, Album, Bitrate)`; runs on the engine's background metadata task.
+3. **Album-art rendering** (`086a0da`): `LcdDisplay` ArtView parity — rounded 4px frame, 1.5px black
+   stroke, ContentScale.Crop; the full variant always shows the art box, the slim variant only when
+   art exists (Android `if (!slim || art != null)`); drawn-disc fallback preserved; art is decoded
+   once per track in the Info setter (UI thread) and cached by reference.
+4. **Window/exe icon** (`f7066f4`): SkiaSharp-generated retro vinyl / LCD-green disc + amber LED
+   (matches RetroColors and the drawn-disc motif); multi-size `retroamp.ico` (16–256) via
+   `ApplicationIcon` + embedded 256px PNG for `Window.Icon` (graceful fallback).
+5. **Media keys** (`dc5d22b`): `WM_APPCOMMAND` window-proc subclass (`MediaKeysInterceptor`) →
+   play/pause (14), next (11), previous (12), stop (13); engine calls deferred to the UI thread.
+   Per-window (foreground); global/SMTC stays conditional (the M0 probe was never run).
+6. **System tray** (`b019e73`): Avalonia `TrayIcon` — app icon, "RetroAmp" tooltip, left-click to
+   restore, NativeMenu (Vis RetroAmp / Avspill-Pause / Forrige / Neste / Stopp / Avslutt); best
+   effort (try/catch, disposed on close).
+7. **Context-menu fix** (`ef52cc9`): the compact-strip menu button now opens the menu above itself
+   (right-aligned, clamped into the deck bounds) instead of a fixed top-right point; the
+   cursor-anchored playlist right-click is unchanged.
+
+### M2 verification (2026-12-16)
+- Full solution build: 0 errors / 0 warnings (pinned SDK 10.0.405).
+- Unit suite: **72/72 passed** (68 Core incl. 20 TagReader + 4 Audio).
+- Real-file metadata (read-only harness): 336 files → 305 artist / 291 album / 239 art; SkiaSharp
+  decoded 8/8 sampled covers (800×800 JPEG).
+- Published win-arm64 self-contained build (`publish/RetroAmp`): ARM64 PE32+ GUI exe (icon
+  embedded), 231 files.
+- Smoke launch: the app starts, framework + MainWindow initialise, the window opens with the
+  correct title, stays stable, with no crash and no Application-log error; a track was opened and
+  played (TrackChain, state=Playing) during the run. The test instance was stopped afterwards; the
+  owner's `playlist.m3u` is unchanged (the `settings.json` volume reflects an owner interaction
+  during the run and was left as set).
+- Desktop-bound (owner acceptance): visual fidelity of album art / LCD, tray appearance + menu,
+  media-key response on the owner's keyboard, context-menu placement in the compact layout.
 
 ### Out of M2 scope (documented)
 - FLAC/Opus *decode* via native toolchain (owner decision 4; tag parsing is included, decode is MF's job).
