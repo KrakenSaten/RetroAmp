@@ -3,7 +3,9 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using RetroAmp.App.Audio;
+using RetroAmp.App.Interop;
 using RetroAmp.App.Ui;
 using RetroAmp.Core;
 
@@ -17,6 +19,7 @@ public class MainWindow : Window
 {
     private readonly PlaybackController _engine;
     private readonly DeckView _deck;
+    private MediaKeysInterceptor? _mediaKeys;
 
     public MainWindow()
     {
@@ -69,6 +72,10 @@ public class MainWindow : Window
         // Winamp keys work regardless of focus.
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
 
+        // Media keys (play/pause/next/prev/stop) arrive as WM_APPCOMMAND on the HWND, not as key
+        // events, so they need a window-proc subclass (attached once the platform handle exists).
+        Opened += (_, _) => HookMediaKeys(vm);
+
         // Command-line files: add and play, like the original's ACTION_VIEW handling.
         var args = Environment.GetCommandLineArgs()
             .Skip(1)
@@ -82,6 +89,7 @@ public class MainWindow : Window
 
         Closed += (_, _) =>
         {
+            DisposeMediaKeys();
             _engine.SaveNow();
             _engine.Dispose();
         };
@@ -94,6 +102,52 @@ public class MainWindow : Window
             Diag.Log($"Key handled: {e.Key} {e.KeyModifiers}");
             e.Handled = true;
         }
+    }
+
+    /// <summary>Subclasses the window HWND to receive media-key WM_APPCOMMAND messages.</summary>
+    private void HookMediaKeys(MainViewModel vm)
+    {
+        if (_mediaKeys != null) return;
+        var handle = TryGetPlatformHandle();
+        if (handle == null || handle.Handle == IntPtr.Zero) return;
+        try
+        {
+            _mediaKeys = new MediaKeysInterceptor(handle.Handle);
+            // The window proc runs on the UI thread; defer the engine call until message handling ends.
+            _mediaKeys.AppCommand += command => Dispatcher.UIThread.Post(() => HandleMediaCommand(command, vm));
+        }
+        catch (Exception ex)
+        {
+            Diag.Log("Media key hook failed: " + ex.Message);
+            _mediaKeys = null;
+        }
+    }
+
+    private void HandleMediaCommand(int command, MainViewModel vm)
+    {
+        switch (command)
+        {
+            case MediaKeysInterceptor.AppCommandMediaPlayPause:
+                if (vm.Engine.State.PlayState == PlayState.Stopped) vm.Engine.PlayPressed(vm.FocusIndex());
+                else vm.Engine.TogglePause();
+                break;
+            case MediaKeysInterceptor.AppCommandMediaNextTrack:
+                vm.Engine.Next(false);
+                break;
+            case MediaKeysInterceptor.AppCommandMediaPreviousTrack:
+                vm.Engine.Prev();
+                break;
+            case MediaKeysInterceptor.AppCommandMediaStop:
+                vm.Engine.Stop();
+                break;
+        }
+    }
+
+    private void DisposeMediaKeys()
+    {
+        if (_mediaKeys == null) return;
+        _mediaKeys.Dispose();
+        _mediaKeys = null;
     }
 
     private void OnDragOver(object? sender, DragEventArgs e)
