@@ -183,7 +183,8 @@ were isolated with diagnostic evidence and fixed.
 
 **Verification**
 
-- Unit suite: **51/51 passed** (47 core + 4 audio), pinned SDK, zero warnings.
+- Unit suite: **52/52 passed** (48 core + 4 audio), pinned SDK, zero warnings — including the new
+  regression test `ProjectStoragePathAcceptsFileAndFolderUris` (folder-picker path extraction).
 - Desktop synthetic verification: transport buttons, Winamp keys (Enter/X/C/Space/V/L/Shift+L/
   +/-), volume slider, seek (timing-confirmed), pause/resume (state logs), playlist + settings
   persistence across restart, clean close.

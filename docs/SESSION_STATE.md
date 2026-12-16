@@ -58,7 +58,9 @@ owner is using it** (the running exe is locked; phantom input would disrupt him)
 
 ## Verification summary
 
-- **Unit tests: 51/51 passing** (Core 47 + Audio 4), run with the pinned SDK. No regressions.
+- **Unit tests: 52/52 passing** (Core 48 + Audio 4), run with the pinned SDK. No regressions.
+  Added regression test `ProjectStoragePathAcceptsFileAndFolderUris` covering the folder-picker
+  path-extraction defect (Uri.IsFile is a scheme check, not a path-type gate).
 - **Synthetic desktop verification (earlier in session, before owner took over):**
   transport buttons (play/stop/prev/next), keyboard shortcuts (Enter, X, C, Space, V, L, Shift+L,
   +/-), volume slider (0.8→0.22→0.82), seek (timing-confirmed position jump), pause/resume
@@ -95,10 +97,11 @@ owner is using it** (the running exe is locked; phantom input would disrupt him)
 
 ## Next concrete actions
 
-1. Commit the M1-recovery fixes locally (no push/tag/PR).
-2. Update `docs/PROGRESS.md` (root causes, corrections, test results, limitations, status).
+1. ~~Commit the M1-recovery fixes locally~~ — done: `e43a9a1` (fixes), `642b406` (docs),
+   `d087477` (regression test). No push/tag/PR.
+2. ~~Update `docs/PROGRESS.md`~~ — done.
 3. Final report to owner with honest verdict; list the minimum owner acceptance steps
-   (import a folder, try a drag-and-drop, confirm context menu).
+   (import a folder, try a drag-and-drop, confirm the context menu).
 4. When the owner closes the app: republish `publish/RetroAmp` and verify the published exe.
 5. Final cleanup pass: remove the `InputProbe` diagnostic block from `MainWindow` (keep error
    reporting); optionally apply the HitIndex offset fix with verification.
