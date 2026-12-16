@@ -52,17 +52,29 @@ public class MainWindow : Window
             Diag.Log("OpenFolder requested (button/key)");
             _ = OpenFolderAsync();
         };
-        // Routed drag events reach the window; attaching them to the deck as well
-        // covers drops that originate over child controls.
-        _deck.AddHandler(Avalonia.Input.DragDrop.DropEvent, OnDrop);
-        _deck.AddHandler(Avalonia.Input.DragDrop.DragOverEvent, OnDragOver);
         _deck.TitleChanged += title =>
             Title = string.IsNullOrEmpty(title) ? "RetroAmp" : $"{title} - RetroAmp";
         Content = _deck;
 
         // Drag and drop from Explorer: files, folders and playlists.
+        // Avalonia only raises drag events on elements that allow drops (DragDropDevice
+        // hit-tests and requires AllowDrop on the first Interactive ancestor); the flag
+        // is inherited, so setting it on the window covers the whole deck.
+        DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
+
+        // INPUT PROBE (diagnostics): log every pointer/key event that reaches the visual
+        // tree, regardless of hit target or handled state. Remove once the add-path bug is found.
+        AddHandler(Avalonia.Input.InputElement.PointerPressedEvent,
+            (s, e) => Diag.Log($"InputProbe: pointer pressed at {e.GetPosition(this)}, source={e.Source?.GetType().Name ?? "null"}"),
+            Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble);
+        AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent,
+            (s, e) => Diag.Log($"InputProbe: pointer released at {e.GetPosition(this)}, source={e.Source?.GetType().Name ?? "null"}"),
+            Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble);
+        AddHandler(Avalonia.Input.InputElement.KeyDownEvent,
+            (s, e) => Diag.Log($"InputProbe: key down {e.Key}"),
+            Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble);
 
         // Winamp keys work regardless of focus.
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
@@ -102,6 +114,7 @@ public class MainWindow : Window
 
     private void OnDrop(object? sender, DragEventArgs e)
     {
+        e.Handled = true;
         var paths = new List<string>();
         CollectPaths(e.DataTransfer.Items, paths);
         Diag.Log($"Drop: {e.DataTransfer.Items.Count} item(s), {paths.Count} path(s): {string.Join("; ", paths)}");
@@ -185,7 +198,7 @@ public class MainWindow : Window
                 FileTypeFilter = new[] { audioFilter, listFilter, allFilter },
             });
             var paths = result
-                .Select(item => item.Path is { IsFile: true } p ? p.LocalPath : item.Path?.ToString())
+                .Select(item => item.Path is { } p ? (p.IsFile ? p.LocalPath : p.ToString()) : null)
                 .Where(p => !string.IsNullOrEmpty(p))
                 .Cast<string>()
                 .ToList();
@@ -211,10 +224,13 @@ public class MainWindow : Window
             Diag.Log($"OpenFolder: {result.Count} selected");
             foreach (var folder in result)
             {
-                if (folder.Path is { IsFile: false } p)
+                // The folder picker only returns folders. Note: Uri.IsFile is a scheme check
+                // (true for every file:// URI, folders included) — it must not gate this.
+                if (folder.Path is { } p)
                 {
-                    Diag.Log($"OpenFolder: adding {p.LocalPath}");
-                    _engine.AddFolder(p.LocalPath);
+                    var localPath = p.IsFile ? p.LocalPath : p.ToString();
+                    Diag.Log($"OpenFolder: adding {localPath}");
+                    _engine.AddFolder(localPath);
                 }
             }
         }

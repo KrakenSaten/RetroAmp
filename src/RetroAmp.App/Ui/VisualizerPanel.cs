@@ -80,7 +80,8 @@ public sealed class VisualizerPanel : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) OnTap?.Invoke();
+        // At release the button state is already up; use the button that started the press.
+        if (e.InitialPressMouseButton == MouseButton.Left) OnTap?.Invoke();
         e.Handled = true;
     }
 

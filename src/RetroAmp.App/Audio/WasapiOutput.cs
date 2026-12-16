@@ -120,12 +120,20 @@ public sealed class WasapiOutput : IAudioOutput
 
     public void Resume()
     {
-        if (_hasItem) _player.Play();
+        if (_hasItem)
+        {
+            _player.Play();
+            Diag.Log("PlayState: Playing (resumed)");
+        }
     }
 
     public void Pause()
     {
-        if (_hasItem) _player.Pause();
+        if (_hasItem)
+        {
+            _player.Pause();
+            Diag.Log("PlayState: Paused");
+        }
     }
 
     public void Stop()

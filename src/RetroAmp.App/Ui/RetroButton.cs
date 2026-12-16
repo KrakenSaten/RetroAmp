@@ -166,6 +166,8 @@ public class RetroButton : Panel
         base.OnPointerPressed(e);
         if (!IsEnabled || e.GetCurrentPoint(this).Properties.IsLeftButtonPressed is false) return;
         _pressed = true;
+        // Capture so the release always routes here, even if the pointer leaves the button.
+        e.Pointer.Capture(this);
         e.Handled = true;
         EnsureAnimator().Start();
     }
@@ -173,11 +175,16 @@ public class RetroButton : Panel
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        e.Pointer.Capture(null);
         if (!_pressed) return;
         _pressed = false;
         EnsureAnimator().Start();
+        // Bounds are in parent coordinates; the release position is local to this control,
+        // so the hit surface must be expressed in local coordinates (0,0 .. Width,Height).
         var p = e.GetCurrentPoint(this).Position;
-        if (Bounds.Contains(p) && IsEnabled) Clicked?.Invoke();
+        if (e.InitialPressMouseButton == MouseButton.Left
+            && new Rect(default, Bounds.Size).Contains(p)
+            && IsEnabled) Clicked?.Invoke();
         Redraw();
         e.Handled = true;
     }

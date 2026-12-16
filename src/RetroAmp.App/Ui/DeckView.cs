@@ -112,7 +112,9 @@ public sealed class DeckView : Panel
         _btnRepeat.ContentControl = Label(Strings.BtnRepeat, Dims.LabelSize);
 
         _playlist = new PlaylistView { Vm = vm };
-        _playlist.ContextMenuRequested += OpenMenu;
+        // PlaylistView reports positions local to itself; the menu is positioned in deck
+        // coordinates, so add the playlist's offset within the deck.
+        _playlist.ContextMenuRequested += (index, pos) => OpenMenu(index, pos + _playlist.Bounds.Position);
         vm.SelectionChanged += () =>
         {
             _playlist.InvalidateVisual();
@@ -742,7 +744,7 @@ public sealed class ContextMenuOverlay : Control
         _hover = -1;
     }
 
-    private Rect RowRect(int i) => new(_at.X + 5, _at.Y + 5 + i * _rowHeight, Width - 10, _rowHeight);
+    private Rect RowRect(int i) => new(5, 5 + i * _rowHeight, Width - 10, _rowHeight);
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {

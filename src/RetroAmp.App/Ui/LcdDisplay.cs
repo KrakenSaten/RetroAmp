@@ -74,7 +74,10 @@ public sealed class LcdDisplay : Control
         base.OnPointerReleased(e);
         var p = e.GetPosition(this);
         var delta = p - _pressPoint;
-        if (Math.Sqrt(delta.X * delta.X + delta.Y * delta.Y) < 4 && Bounds.Contains(p))
+        // Bounds are in parent coordinates; the release position is local, so compare
+        // against the local surface (0,0 .. Width,Height).
+        if (Math.Sqrt(delta.X * delta.X + delta.Y * delta.Y) < 4
+            && new Rect(default, Bounds.Size).Contains(p))
         {
             Engine?.ToggleRemaining();
             e.Handled = true;
