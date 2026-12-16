@@ -146,7 +146,10 @@ public sealed class DeckView : Panel
         _btnRepeatC.ContentControl = new PanelGlyph { Icon = PanelIcon.Repeat, Width = 13, Height = 11 };
         _btnVisC = MakeButton(ToggleVisExpanded, toggle: true, accent: RetroColors.Brush(RetroColors.Cyan), visual: Dims.ButtonVisual);
         _btnVisC.ContentControl = new PanelGlyph { Icon = PanelIcon.Vis, Width = 12, Height = 11 };
-        _btnMenu = MakeButton(() => OpenMenu(-1, new Point(Bounds.Width - 60, 40)), visual: Dims.ButtonVisual);
+        // The menu button lives in the bottom compact strip; open the menu above it (not at a
+        // fixed top-right point, which detached the menu from the button in the compact layout).
+        // _btnMenu is assigned here before any click can fire, so the null-forgiving is safe.
+        _btnMenu = MakeButton(() => OpenMenu(-1, _btnMenu!.Bounds.Position, _btnMenu!.Bounds), visual: Dims.ButtonVisual);
         _btnMenu.ContentControl = new PanelGlyph { Icon = PanelIcon.Menu, Width = 11, Height = 11 };
 
         _btnVisPrev = MakeButton(() => engine.CycleVisMode(), visual: Dims.ButtonVisual);
@@ -581,7 +584,7 @@ public sealed class DeckView : Panel
 
     // ---------- Context menu ----------
 
-    private void OpenMenu(int trackIndex, Point pos)
+    private void OpenMenu(int trackIndex, Point pos, Rect? aboveAnchor = null)
     {
         var items = new List<ContextMenuOverlay.Item>();
         if (trackIndex >= 0 && trackIndex < Engine.State.Tracks.Count)
@@ -602,7 +605,7 @@ public sealed class DeckView : Panel
             items.Add(new ContextMenuOverlay.Item(Strings.CtxAddFolder, Strings.CtxAddFolderKey, () => OpenFolder?.Invoke()));
             items.Add(new ContextMenuOverlay.Item(Strings.CtxClear, null, () => Vm.ClearPlaylist(), Engine.State.Tracks.Count > 0));
         }
-        _menu.Show(pos, items, Bounds);
+        _menu.Show(pos, items, Bounds, aboveAnchor);
         InvalidateVisual();
     }
 
@@ -708,10 +711,9 @@ public sealed class ContextMenuOverlay : Control
         IsVisible = false;
     }
 
-    public void Show(Point at, IReadOnlyList<Item> items, Rect bounds)
+    public void Show(Point at, IReadOnlyList<Item> items, Rect bounds, Rect? aboveAnchor = null)
     {
         _items = items;
-        _at = at;
         IsOpen = true;
         IsVisible = true;
         // Size: measure labels.
@@ -728,9 +730,22 @@ public sealed class ContextMenuOverlay : Control
         }
         double width = maxLabel + (maxShortcut > 0 ? maxShortcut + 24 : 0) + 2 * 12;
         double height = items.Count * _rowHeight + 2 * 5;
+        // Position: open upward, right-aligned to a toolbar button when anchored (the compact
+        // strip's menu button sits at the bottom), otherwise at the given point (e.g. the cursor).
+        double x, y;
+        if (aboveAnchor is { } a)
+        {
+            x = a.Right - width;
+            y = a.Top - height - 4;
+        }
+        else
+        {
+            x = at.X;
+            y = at.Y;
+        }
         // Keep inside the deck bounds.
-        double x = Math.Min(at.X, bounds.Width - width - 4);
-        double y = Math.Min(at.Y, bounds.Height - height - 4);
+        x = Math.Min(x, bounds.Width - width - 4);
+        y = Math.Min(y, bounds.Height - height - 4);
         _at = new Point(Math.Max(4, x), Math.Max(4, y));
         MenuAt = _at;
         MenuSize = new Size(width, height);
