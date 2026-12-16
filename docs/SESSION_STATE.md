@@ -1,67 +1,64 @@
-# RetroAmp Windows — Session State (M1 Recovery)
+# RetroAmp Windows — Session State (M2)
 
-**Updated:** 2026-12-16 ~12:25 (local) · **Session:** M1 recovery — drag-and-drop root cause found + fixed
-**Git HEAD:** 229f666 (master) — working tree clean
-**Last known good commit:** 4c698ac (M1 step 6)
+**Updated:** 2026-12-16 ~13:55 (local) · **Session:** M1 closeout + M2 development
+**Git HEAD:** 79ffd94 (master) — working tree clean at session start
+**Accepted M1 baseline:** source `79ffd94` (fix `229f666`) · published `publish/RetroAmp` (12:41 build)
 
-## Status: DnD defect root-caused and fixed (awaiting republish + owner acceptance)
+## M1 — FORMALLY ACCEPTED by the owner (2026-12-16)
 
-The owner's diagnostic-build drag test produced the decisive evidence in
-`%LOCALAPPDATA%\RetroAmp\m0-diag.log`:
+The owner manually tested drag-and-drop with the corrected published Windows ARM64 build
+(`publish/RetroAmp`, 12:41): **drag-and-drop works**. Combined with the earlier owner-verified
+file/folder pickers and real MP3 playback, **M1 is formally accepted**.
 
-    DnD: DragEnter arrived (items=2)
-    DnD: DragOver arrived (first of a drag)
-    Drop: 2 item(s), 0 path(s):
-    Drop: no usable paths in the drop data
-    Drop: 8 item(s), 0 path(s):     ← multi-file drag
+Accepted M1 scope (all owner-verified):
+- Real audio pipeline: MF decode → gapless chain (predictor) → WASAPI shared, PCM tap → analyser.
+- Library scan, M3U import, playlist/queue/shuffle/repeat/volume, settings + playlist persistence.
+- Full UI port: LCD (clock, badges, marquee, drawn disc), spectrum/oscilloscope/iris, playlist,
+  transport, Winamp keyboard, Norwegian text, retro visual identity.
+- + FIL / + MAPPE pickers, drag-and-drop (single/multiple files, folders), command-line files.
+- Self-contained win-arm64 portable build; runs independently of the dev environment.
 
-So OLE delivery **works** (DragEnter/DragOver/Drop fire; STA, AllowDrop, UIPI all ruled out) and
-the DataTransfer **contains** the files/folders — but `CollectPaths` extracted **zero** paths.
+**Do not repeat M1 investigations or acceptance tests.** The DnD root cause
+(`DataTransferItem` wrapper unwrap via `DataTransfer.TryGetFiles()`) is fixed and accepted.
 
-### Root cause
+## M2 — scope (established, per the Director's approved plan v1.0/v1.1 + deferred M2 items)
 
-`DataTransfer.Items` enumerates `DataTransferItem` **wrappers** (not the raw values). The old
-`CollectPaths` type-switched on the wrapper itself (`case IStorageItem`, `case string`) — a wrapper
-is never an `IStorageItem` nor a `string`, so every item fell through and no path was ever
-collected. (A single-file drag shows `items=2`: one `IStorageItem` + one wrapper for the non-file
-formats.)
+From the plan: **M2 = media keys + system tray (unconditional)**; gapless (= prefetch) and
+resampling were already delivered in M1 (TrackChain predictor + MF resampler); FLAC/Opus *decode*
+is deferred (owner decision 4: no native toolchain until necessity is demonstrated); SMTC
+taskbar-flyout/lock-screen stays conditional (the M0 SMTC probe was never run).
 
-### Fix (commit 229f666)
+From the progress log, explicitly deferred to M2:
+- **Tag metadata** (artist/album/embedded art) — Android reads these via MediaMetadataRetriever;
+  the Windows reader deferred them. → Hand-rolled parsers (zero new dependencies), MP3 first.
+- **Album-art rendering** on the LCD (ArtView parity) — the drawn disc is the stated fallback
+  "until tag art arrives in M2".
+- **Window icon** — "No window icon yet (M2 candidate)".
 
-- `CollectPaths` now reads paths via Avalonia's typed accessor `DataTransfer.TryGetFiles()`
-  (`TryGetValues(DataFormat.File)` → unwraps each item to its `IStorageItem`, collects **all** of
-  them, skips the non-file wrapper), then projects with the same `MediaLibrary.ProjectStoragePath`
-  the pickers use. A `TryGetText()` fallback covers sources putting `file://` URIs on the text
-  format.
-- `OnDrop` keeps folder→`AddFolder` / file→`AddPaths` classification (the engine already skips
-  unsupported files gracefully and scans folders audio-only) and now logs failures
-  (`Drop failed: …`) instead of swallowing them.
-- Temporary DnD diagnostics removed (startup apartment/AllowDrop probe, per-event
-  DragEnter/DragOver/DragLeave logging, `_dragOverLogged`). Operational drop logging kept.
+Plus two documented M1 leftovers that belong to M2 polish:
+- **Context-menu compact-strip positioning** (opens at a fixed position; pointer/button position
+  not threaded through).
 
-### Verification so far
+### M2 work items
+1. `TagReader` (Core): ID3v1/ID3v2 (MP3), MP4 `ilst`, FLAC vorbis+PICTURE, OGG vorbis comments;
+   unit tests with synthetic containers; verified against a real owner MP3 (read-only).
+2. Wire `TagReader` into `NaudioMetadataReader.ReadInfo` → `NowPlaying(Art, Artist, Album)`.
+3. Album-art rendering in `LcdDisplay` (full + slim variants), rounded frame + crop + crossfade
+   (ArtView parity), decode via SkiaSharp (transitive dependency), background-decode + cache.
+4. Window/exe icon: generate a retro-disc/.ico + PNG; set `ApplicationIcon` + `Window.Icon`.
+5. Media keys: `WM_APPCOMMAND` / `VK_MEDIA_*` → play/pause, next, previous, stop.
+6. System tray (unconditional per plan): icon, tooltip, menu, click-to-restore.
+7. Context-menu compact-strip positioning fix.
 
-- win-arm64 Release build: 0 errors, 0 warnings.
-- Existing suite: **52/52** (Core 48 + Audio 4). No regressions.
-- Data flow source-verified: `TryGetFiles` → `TryGetValues` → `TryGetValue` → `TryGetRaw as
-  IStorageItem` → `ProjectStoragePath(item.Path)` → `LocalPath`.
-- **Not yet verified:** a real Explorer drag (the owner's final acceptance test) and the republish.
-
-## Blocked on / next actions
-
-1. **Republish** `publish/RetroAmp` (self-contained win-arm64). BLOCKED: two instances are running
-   from that folder and lock `RetroAmp.dll` — PID 8732 (owner's test instance, started 12:07:52)
-   and PID 10368 (agent verification instance, started 11:47:49). Do NOT terminate without the
-   owner's permission. Once closed: `dotnet publish src/RetroAmp.App -c Release -r win-arm64
-   --self-contained true -o publish/RetroAmp`, then verify the published DLL contains the fix.
-2. **Owner final acceptance test:** launch the published exe from Explorer and drag (a) one MP3,
-   (b) several MP3s, (c) a folder, (d) mixed — confirm playlist insertion + playback. Read the
-   `Drop:` log lines to confirm paths are extracted.
+### Out of M2 scope (documented)
+- FLAC/Opus *decode* via native toolchain (owner decision 4; tag parsing is included, decode is MF's job).
+- SMTC taskbar flyout + lock screen (conditional; M0 probe never run — media keys + tray are the fallback).
+- MilkDrop/projectM (M3, native toolchain).
+- Device-change-while-playing handling (edge case; revisit if the owner hits it).
 
 ## Notes
-
 - Do NOT modify the owner's music files; test audio lives in `%TEMP%\retroamp-test-audio`.
 - Android reference `C:\dev\RetroAmp` is read-only.
 - Diagnostic log: `%LOCALAPPDATA%\RetroAmp\m0-diag.log`.
-- Do not begin M2. Do not push/tag/PR. File/folder pickers + playback are owner-confirmed working —
-  keep them untouched.
+- Do not push/tag/PR. Preserve native win-arm64 + self-contained deployment.
+- Build: per-user SDK pinned (`DOTNET_ROOT=%LOCALAPPDATA%\dotnet-sdk-10`, `global.json` 10.0.405).

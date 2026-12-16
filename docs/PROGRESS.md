@@ -246,27 +246,54 @@ Verification: win-arm64 build clean (0 warnings); suite **52/52**; data flow sou
 Explorer drag (owner acceptance) and the republish are the remaining steps — the republish is
 blocked while two instances run from `publish/RetroAmp` (owner permission required to close them).
 
+## M1 acceptance (2026-12-16) — FORMALLY ACCEPTED
+
+The owner manually tested drag-and-drop with the corrected published Windows ARM64 build
+(`publish/RetroAmp`, 12:41): **drag-and-drop works** (single files, multiple files, folders and
+mixed selections). Together with the previously owner-verified pickers and real MP3 playback,
+**M1 is formally accepted**.
+
+- **Accepted source baseline:** `79ffd94` (master), including the DnD fix `229f666`.
+- **Accepted published executable:** `publish/RetroAmp/RetroAmp.exe` (self-contained win-arm64,
+  12:41 build). This is the accepted M1 delivery baseline.
+- All M1 investigations and acceptance tests are complete — do not repeat them.
+
+## M2 — Metadata, artwork and desktop integration (started 2026-12-16)
+
+**Scope** (Director's approved plan v1.0/v1.1 + the items this log deferred to M2):
+
+| Item | Source | Status |
+|---|---|---|
+| Tag metadata (artist/album/embedded art) | deferred in steps 3/4 + `NaudioMetadataReader` | in progress |
+| Album-art rendering on the LCD (ArtView parity) | `LcdDisplay` fallback note | in progress |
+| Window/exe icon | step 5 known problem ("M2 candidate") | in progress |
+| Media keys (`WM_APPCOMMAND`/`VK_MEDIA_*`) | plan: unconditional M2 | in progress |
+| System tray | plan: unconditional M2 | in progress |
+| Context-menu compact-strip positioning | step 5 pending defect | in progress |
+
+Already delivered in M1 (no M2 work): gapless (= prefetch via the TrackChain predictor) and
+resampling (MF resampler to the mix format). Out of scope: FLAC/Opus *decode* via native
+toolchain (owner decision 4), SMTC flyout/lock screen (conditional; M0 probe never run),
+MilkDrop/projectM (M3).
+
+**Approach:** tag parsing is hand-rolled in Core (zero new dependencies, matching the project's
+hand-rolled-1252 precedent), MP3 first (the owner's collection), unit-tested with synthetic
+containers; art decoding uses SkiaSharp (already a transitive dependency of Avalonia.Skia).
+
 ## Current status
 
-**M1 recovery: drag-and-drop root cause found and fixed; republish + owner acceptance pending.**
-File/folder add and playback are owner-verified. Explorer drag-and-drop failed because `CollectPaths`
-type-tested Avalonia's `DataTransferItem` wrappers instead of unwrapping them; it now reads the
-paths through the typed `DataTransfer.TryGetFiles()` accessor (all files/folders, projected with the
-pickers' `ProjectStoragePath`), with a text fallback and failure logging. The temporary DnD
-diagnostics are removed. 52/52 unit tests pass (win-arm64); the win-arm64 build is clean. The app
-remains playable end-to-end: real decode → PCM → ring buffer → WASAPI with gapless preparation, the
-analyser tap drives the three visualisation modes, and the interface follows the Android reference
-(LCD, spectrum, playlist, transport, volume, Winamp keyboard, Norwegian text).
+**M1 accepted. M2 in progress: metadata + album art + icon + media keys + tray.**
 
-**Remaining:** republish `publish/RetroAmp` (blocked while two instances run from it — owner
-permission required to close) → owner final acceptance test (drag single/multiple files, folders and
-mixed selections; confirm insertion + playback). **M2 not started.**
 
 **Known problems (global)**
 
 - M0 caveats still apply: GPU/ANGLE + touch/DPI need André's interactive desktop; the visual
   fidelity of the new UI has not been checked on a real screen yet.
-- No compressed-audio test files or encoders on this machine (M0 finding); MP3/FLAC/Opus/WMA decode
-  will be verified against André's real collection. WAV is fully testable locally.
-- Tag metadata (artist/album/embedded art) is deferred to M2; the LCD falls back to the drawn
-  disc and plain titles, exactly like the Android original when a file carries no tags.
+- No compressed-audio test files or encoders on this machine (M0 finding); MP3 decode is
+  owner-verified, FLAC/Opus/WMA decode remains unverified locally (MF decode is the owner's
+  collection's responsibility; tag parsing for these formats is covered by M2). WAV is fully
+  testable locally.
+- Tag metadata (artist/album/embedded art) is implemented in M2 (see above); before M2 the LCD
+  fell back to the drawn disc and plain titles, exactly like the Android original when a file
+  carries no tags.
+
