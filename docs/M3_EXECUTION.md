@@ -27,7 +27,7 @@ complete visualization management, native ARM64, offline operation.
 | A | M2.1 playback corrections (Play/Pause, seek, slider) | P0 | VERIFIED |
 | B | Visualization architecture (3 families, modular) | P1 | VERIFIED |
 | C | Real-time audio analysis (PCM → visualizations) | P1 | VERIFIED (completed by WP B) |
-| D | MilkDrop Heritage (engine evaluation + presets) | P1 | PENDING |
+| D | MilkDrop Heritage (engine evaluation + presets) | P1 | IN_PROGRESS (scoped) |
 | E | RetroAmp Originals rendering architecture | P2 | PENDING |
 | F | Crystal Nexus (flagship original visualization) | P2 | PENDING |
 | G | Additional originals (Liquid Chromium, Event Horizon, Infinite Architecture) | P3 | PENDING |
@@ -381,3 +381,57 @@ Defects found and fixed during WP B (all live-caught or probe-caught):
 - Not verifiable in this session: aesthetic judgement of the visuals
   (no vision on the local model server; pixel forensics used instead —
   owner acceptance pending), MilkDrop/projectM on ARM64 (WP D).
+
+---
+
+## WP D — MilkDrop Heritage (IN_PROGRESS — scoped 2026-12-16, not yet implemented)
+
+### Feasibility findings (probed 2026-12-16)
+
+- **Native ARM64 Windows libprojectM-4 exists**: MSYS2 package
+  `mingw-w64-clang-aarch64-libprojectm` (file list shows
+  `/clangarm64/bin/libprojectM-4-4.dll`). This machine's shell IS MSYS2
+  clangarm64 (`git` resolves to `/clangarm64/bin/git`) — check for pacman;
+  prefer downloading + extracting the package archive app-local over any
+  system-wide install (mission §16: prefer application-local dependencies,
+  do not install unnecessary system-wide software).
+- Community proof of the ARM64 Windows path: crmne/spotifast PR #682
+  (native windows-11-arm runner, arm64 MSVC tools + GLEW, "with MilkDrop
+  included"); crmne/projectm-rs PR #2 (libprojectM-4.lib objects all AA64).
+- **Toolchain probe on SPARX**: no VS/vswhere, no cmake, no clang/cl in
+  PATH, no MinGW — only the MSYS2 clangarm64 base (git). Conclusion: use
+  the pre-built MSYS2 DLL (app-local copy, version pinned, license
+  recorded) rather than attempting a source build.
+- **Integration architecture (fits the WP B contracts)**: P/Invoke
+  libprojectM-4 from a MilkDropHeritage visualization implementing
+  `IGpuVisualization` (the contract is backend-agnostic): hidden Win32
+  HWND + OpenGL context (NVIDIA ICD via opengl32 — GPU probes confirmed
+  `opengl32.dll` present) → projectM renders the active `.milk` preset →
+  `glReadPixels` → the existing `WriteableBitmap` blit path. Feed PCM from
+  `PcmTap` through projectM's sample-queue API — same guarantees as WP C
+  (no microphone, no loopback, no blocking the audio thread, bounded).
+- **Licensing (must document at delivery)**: projectM/libprojectM is
+  GPL-family (verify the exact version from the package/source before
+  bundling); RetroAmp is local-only (no conveyance) — record obligations
+  anyway. Preset collections: do NOT redistribute without clear rights;
+  the Android reference's 8 bundled `.milk` files need their licensing
+  checked before any bundling — prefer owner-imported presets.
+
+### Plan (time-boxed per mission §7 — do not spend the session researching)
+
+1. Obtain `libprojectM-4-4.dll` + headers (MSYS2 package archive, extracted
+   app-local into a `native/` or third-party folder; pin version; record
+   license text + dependency DLLs).
+2. PoC outside the repo (scratch): P/Invoke → hidden HWND + GL context →
+   load a `.milk` (copy one from the read-only Android reference for
+   testing) → feed synthetic samples → render → readback → PNG. Verify
+   meaningful, music-driven output.
+3. If the PoC renders: integrate as the MilkDrop Heritage visualization +
+   preset functionality (§7: `.milk` loading, individual/directory import,
+   names/authors, prev/next/random, auto-rotation — engine state already
+   carries `VisPreset`/`VisAuto`; favorites/locking + persistence) + suite +
+   desktop smoke + screenshots + commit.
+4. If blocked after reasonable attempts: record the exact failure + likely
+   root cause, keep Iris as the documented fallback, and continue with
+   WP E/F (RetroAmp Originals — Crystal Nexus is the highest creative
+   priority and the architecture already exists via WP B).
