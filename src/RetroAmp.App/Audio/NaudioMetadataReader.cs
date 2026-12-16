@@ -4,13 +4,14 @@ using RetroAmp.Core;
 namespace RetroAmp.App.Audio;
 
 /// <summary>
-/// Metadata reader backed by Media Foundation: track duration from the decoded stream length and
-/// an average bitrate derived from file size and duration.
+/// Metadata reader backed by Media Foundation plus the hand-rolled <see cref="TagReader"/>:
+/// track duration from the decoded stream length, an average bitrate derived from file size and
+/// duration, and artist/album/embedded artwork from the file's ID3/FLAC/MP4 tags.
 ///
-/// Tag-based fields (artist, album, embedded art) are deferred to M2: this machine has no
-/// compressed-audio test files, so shell-property/tag extraction cannot be verified here. The LCD
-/// falls back to the drawn disc and plain titles in the meantime — the same fallback the Android
-/// original uses when a file carries no metadata.
+/// Parity with the Android original's <c>PlayerEngine.NowPlaying</c> (art/artist/album/bitrate):
+/// the controller calls <see cref="ReadInfo"/> on a background task and raises
+/// <c>NowPlayingChanged</c>; the LCD renders the art (ArtView) or falls back to the drawn disc
+/// when a file carries no embedded picture — the same fallback the Android original uses.
 /// </summary>
 public sealed class NaudioMetadataReader : IMetadataReader
 {
@@ -32,6 +33,9 @@ public sealed class NaudioMetadataReader : IMetadataReader
 
     public NowPlaying ReadInfo(string path, long trackId)
     {
+        // Tag metadata is best-effort and never throws (TagReader swallows I/O/parse failures).
+        var tags = TagReader.Read(path);
+
         int? bitrateKbps = null;
         long? durationMs = ReadDurationMs(path);
         try
@@ -48,6 +52,7 @@ public sealed class NaudioMetadataReader : IMetadataReader
         {
             // File may have vanished; bitrate is best-effort.
         }
-        return new NowPlaying(trackId, null, null, null, bitrateKbps);
+
+        return new NowPlaying(trackId, tags.Art, tags.Artist, tags.Album, bitrateKbps);
     }
 }

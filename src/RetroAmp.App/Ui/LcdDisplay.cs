@@ -8,15 +8,28 @@ using RetroAmp.Core;
 namespace RetroAmp.App.Ui;
 
 /// <summary>
-/// The LCD display, ported from the Android reference's LcdDisplay: album art (drawn disc until
-/// tag art arrives in M2), seven-segment clock, status icon, format badges, track/volume/queue line,
-/// SHUF/REP flags and the rolling marquee title. Click toggles remaining/elapsed; wheel changes volume.
+/// The LCD display, ported from the Android reference's LcdDisplay: album art (the embedded
+/// artwork when the tags carry it, otherwise the drawn disc), seven-segment clock, status icon,
+/// format badges, track/volume/queue line, SHUF/REP flags and the rolling marquee title.
+/// Click toggles remaining/elapsed; wheel changes volume.
 /// </summary>
 public sealed class LcdDisplay : Control
 {
     public PlaybackController? Engine { get; set; }
     public EngineState State { get; set; } = new();
-    public NowPlaying? Info { get; set; }
+
+    private NowPlaying? _info;
+    public NowPlaying? Info
+    {
+        get => _info;
+        set
+        {
+            if (ReferenceEquals(_info, value)) return;
+            _info = value;
+            DecodeArt(value);
+        }
+    }
+
     public bool Slim { get; set; }
     public Func<long> Ticker { get; set; } = () => 0;
     public Action<double>? OnWheelVolume { get; set; }
@@ -25,6 +38,10 @@ public sealed class LcdDisplay : Control
     private long _marqueeStart;
     private long _lastPlaySerial = -1;
     private Point _pressPoint;
+
+    // Album art: the decoded bitmap and the tag-buffer it came from (cache key).
+    private Avalonia.Media.Imaging.Bitmap? _artBitmap;
+    private byte[]? _artSource;
 
     public LcdDisplay()
     {
@@ -121,20 +138,27 @@ public sealed class LcdDisplay : Control
         glass.GradientStops.Add(new GradientStop(RetroColors.LcdGlassBottom, 1));
         context.DrawRectangle(glass, null, area, 6);
 
-        // Content row: art disc (full variant only) + canvas.
+        // Current track + matching metadata (art/artist apply only when Info is for this track).
+        var current = state.CurrentTrack;
+        var info = Info != null && Info.TrackId == current?.Id ? Info : null;
+
+        // Content row: art box + canvas. The box shows the embedded artwork when the tags carry
+        // it, otherwise the drawn disc. Full variant always shows the box; the slim variant shows
+        // it only when art exists (Android reference: `if (!slim || art != null)`).
         double padX = 8;
         double contentH = Slim ? 40 : 70;
         double cx = padX, cy = (h - contentH) / 2;
         double canvasX = cx;
-        if (!Slim)
+        var art = info != null && ReferenceEquals(info.Art, _artSource) ? _artBitmap : null;
+        if (!Slim || art != null)
         {
-            DrawDisc(context, new Rect(cx, cy, contentH, contentH), state.PlayState == PlayState.Playing, now);
+            var artBox = new Rect(cx, cy, contentH, contentH);
+            if (art != null) DrawArtImage(context, art, artBox, 4);
+            else DrawDisc(context, artBox, state.PlayState == PlayState.Playing, now);
             canvasX = cx + contentH + 8;
         }
         double canvasW = w - padX - canvasX;
 
-        var current = state.CurrentTrack;
-        var info = Info != null && Info.TrackId == current?.Id ? Info : null;
         string hint = state.Tracks.Count == 0 ? Strings.LcdHintEmptyMouse : Strings.LcdHintPlayMouse;
         string titleText;
         if (current != null)
@@ -322,6 +346,67 @@ public sealed class LcdDisplay : Control
             }
         }
         finally { marqueeClip.Dispose(); }
+    }
+
+    /// <summary>
+    /// Decodes the current info's embedded artwork once (UI thread, from the Info setter — a
+    /// one-off cost per track change, not per frame) and caches it by tag-buffer reference.
+    /// Clearing when a track carries no art keeps the cache in sync with what Render displays.
+    /// </summary>
+    private void DecodeArt(NowPlaying? info)
+    {
+        var art = info?.Art;
+        if (art == null || art.Length == 0)
+        {
+            if (_artSource != null || _artBitmap != null)
+            {
+                _artBitmap?.Dispose();
+                _artBitmap = null;
+                _artSource = null;
+            }
+            return;
+        }
+        if (ReferenceEquals(art, _artSource)) return; // already decoded (or failed) for this buffer
+        try
+        {
+            _artBitmap?.Dispose();
+            using var ms = new MemoryStream(art);
+            _artBitmap = new Avalonia.Media.Imaging.Bitmap(ms);
+        }
+        catch (Exception)
+        {
+            // Undecodable/unsupported image: fall back to the drawn disc and don't retry each frame.
+            _artBitmap = null;
+        }
+        _artSource = art;
+    }
+
+    /// <summary>
+    /// Draws album art filling <paramref name="box"/> with ContentScale.Crop semantics (uniform
+    /// scale to cover, centre-crop the overflow), a rounded clip and the ArtView black frame
+    /// (alpha 0.55, 1.5dp) — parity with the Android reference's ArtView image branch.
+    /// </summary>
+    private static void DrawArtImage(DrawingContext context, Avalonia.Media.Imaging.Bitmap bmp, Rect box, double corner)
+    {
+        double iw = bmp.Size.Width, ih = bmp.Size.Height;
+        if (iw <= 0 || ih <= 0 || box.Width <= 0 || box.Height <= 0) return;
+        var source = CropSourceRect(iw, ih, box.Width, box.Height);
+        var clip = context.PushClip(new RoundedRect(box, corner));
+        try { context.DrawImage(bmp, source, box); }
+        finally { clip.Dispose(); }
+        context.DrawRectangle(null, new Pen(RetroColors.Brush(Colors.Black, 0.55), 1.5), box, corner);
+    }
+
+    /// <summary>
+    /// ContentScale.Crop source rectangle: the centred region of an <paramref name="imageW"/>×
+    /// <paramref name="imageH"/> image that covers a <paramref name="boxW"/>×<paramref name="boxH"/>
+    /// box when scaled uniformly (overflow is cropped symmetrically). Pure so it is unit-testable.
+    /// </summary>
+    internal static Rect CropSourceRect(double imageW, double imageH, double boxW, double boxH)
+    {
+        double scale = Math.Max(boxW / imageW, boxH / imageH);
+        double srcW = boxW / scale, srcH = boxH / scale;
+        return new Rect((imageW - srcW) / 2, (imageH - srcH) / 2, srcW, srcH);
     }
 
     /// <summary>The drawn disc shown when no album art is available (spins while playing).</summary>
