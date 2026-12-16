@@ -53,6 +53,9 @@ public sealed class RetroSlider : Control
     {
         base.OnPointerMoved(e);
         if (_dragValue == null) return;
+        // Ignore hover moves when the button is no longer pressed: pointer capture can be lost
+        // mid-drag (e.g. alt-tab), and drifting the knob on hover would be a stuck/desync state.
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         double v = At(e.GetCurrentPoint(this).Position.X);
         _dragValue = v;
         OnScrub?.Invoke((float)v);
@@ -69,6 +72,18 @@ public sealed class RetroSlider : Control
         OnCommit?.Invoke((float)v);
         e.Handled = true;
         InvalidateVisual();
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        // Drag interrupted (capture lost without a release): cancel it — the knob returns to the
+        // live playback position instead of staying stuck in the drag state.
+        if (_dragValue != null)
+        {
+            _dragValue = null;
+            InvalidateVisual();
+        }
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
