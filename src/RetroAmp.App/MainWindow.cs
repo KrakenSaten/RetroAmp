@@ -20,6 +20,8 @@ public class MainWindow : Window
     private readonly PlaybackController _engine;
     private readonly DeckView _deck;
     private MediaKeysInterceptor? _mediaKeys;
+    private TrayIcon? _tray;
+    private Avalonia.Media.Imaging.Bitmap? _iconBitmap;
 
     public MainWindow()
     {
@@ -29,7 +31,8 @@ public class MainWindow : Window
         MinWidth = 480;
         MinHeight = 320;
         Background = RetroColors.Brush(RetroColors.Frame);
-        Icon = LoadWindowIcon();
+        var iconBmp = LoadIconBitmap();
+        if (iconBmp != null) Icon = new WindowIcon(iconBmp);
 
         // Services: store + output (with a no-device fallback) + engine + view model.
         var store = new PlaylistStore();
@@ -74,7 +77,8 @@ public class MainWindow : Window
 
         // Media keys (play/pause/next/prev/stop) arrive as WM_APPCOMMAND on the HWND, not as key
         // events, so they need a window-proc subclass (attached once the platform handle exists).
-        Opened += (_, _) => HookMediaKeys(vm);
+        // The system-tray icon is attached at the same point (platform is ready after Opened).
+        Opened += (_, _) => { HookMediaKeys(vm); HookTray(vm); };
 
         // Command-line files: add and play, like the original's ACTION_VIEW handling.
         var args = Environment.GetCommandLineArgs()
@@ -90,6 +94,7 @@ public class MainWindow : Window
         Closed += (_, _) =>
         {
             DisposeMediaKeys();
+            if (_tray != null) { _tray.Dispose(); _tray = null; }
             _engine.SaveNow();
             _engine.Dispose();
         };
@@ -296,24 +301,80 @@ public class MainWindow : Window
     }
 
     /// <summary>
-    /// Loads the embedded app icon for the window/taskbar. Falls back to no icon (the exe's
-    /// ApplicationIcon still applies in Explorer) if the resource is missing or undecodable.
+    /// Loads the embedded app icon once (shared by the window and tray icons). Falls back to no
+    /// icon (the exe's ApplicationIcon still applies in Explorer) if the resource is missing.
     /// </summary>
-    private static WindowIcon? LoadWindowIcon()
+    private Avalonia.Media.Imaging.Bitmap? LoadIconBitmap()
     {
+        if (_iconBitmap != null) return _iconBitmap;
         try
         {
             using var s = typeof(MainWindow).Assembly.GetManifestResourceStream("retroamp.png");
             if (s == null) return null;
             var bytes = new byte[s.Length];
             s.ReadExactly(bytes);
-            return new WindowIcon(new Avalonia.Media.Imaging.Bitmap(new MemoryStream(bytes)));
+            _iconBitmap = new Avalonia.Media.Imaging.Bitmap(new MemoryStream(bytes));
+            return _iconBitmap;
         }
         catch (Exception ex)
         {
-            Diag.Log("Window icon load failed: " + ex.Message);
+            Diag.Log("Icon load failed: " + ex.Message);
             return null;
         }
+    }
+
+    /// <summary>
+    /// Shows a system-tray icon (best effort): app icon + tooltip, a right-click menu with the
+    /// transport controls and exit, and left-click to restore the window. Wrapped in try/catch so
+    /// a tray failure never blocks startup.
+    /// </summary>
+    private void HookTray(MainViewModel vm)
+    {
+        if (_tray != null) return;
+        try
+        {
+            _tray = new TrayIcon();
+            if (LoadIconBitmap() is { } bmp) _tray.Icon = new WindowIcon(bmp);
+            _tray.ToolTipText = "RetroAmp";
+            _tray.Menu = BuildTrayMenu(vm);
+            _tray.Clicked += (_, _) => RestoreFromTray();
+            _tray.IsVisible = true; // attaching happens when the tray becomes visible
+        }
+        catch (Exception ex)
+        {
+            Diag.Log("Tray icon failed: " + ex.Message);
+            _tray = null;
+        }
+    }
+
+    private NativeMenu BuildTrayMenu(MainViewModel vm)
+    {
+        // Norwegian labels; the transport words match the deck buttons, the rest are Windows-only.
+        NativeMenu menu = new();
+        void Add(string header, Action action)
+        {
+            var item = new NativeMenuItem(header);
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        Add("Vis RetroAmp", RestoreFromTray);
+        Add("Avspill/Pause", () =>
+        {
+            if (vm.Engine.State.PlayState == PlayState.Stopped) vm.Engine.PlayPressed(vm.FocusIndex());
+            else vm.Engine.TogglePause();
+        });
+        Add("Forrige", () => vm.Engine.Prev());
+        Add("Neste", () => vm.Engine.Next(false));
+        Add("Stopp", () => vm.Engine.Stop());
+        Add("Avslutt", Close);
+        return menu;
+    }
+
+    private void RestoreFromTray()
+    {
+        Show();
+        WindowState = WindowState.Normal;
+        Activate();
     }
 }
 
