@@ -140,12 +140,84 @@ Keep this file current after each step: **done / next / known problems**.
 - win-x64 is not published (the target machine is ARM64); the RID can be changed with the
   same command if ever needed.
 
+## M1 Recovery — reopened after real-world acceptance (2026-12-16)
+
+M1 was reported complete, but the owner's real-world acceptance test found critical functional
+failures: "+ FIL" / "+ MAPPE" produced no response, drag-and-drop produced no response, and
+music could not be added or played. M1 was reopened (M2 explicitly not started). Root causes
+were isolated with diagnostic evidence and fixed.
+
+**Root causes (evidence-backed)**
+
+1. **Button clicks dead (every `RetroButton`).** `OnPointerReleased` hit-tested the pointer's
+   LOCAL position against parent-space `Bounds` → `Bounds.Contains` was always false → `Clicked`
+   never fired. The same coordinate-space mismatch existed in `LcdDisplay`, `VisualizerPanel`
+   (used the already-up button state at release) and `DeckView.ContextMenuOverlay` (menu rows and
+   playlist→deck coordinates).
+2. **Folder-picker selections silently dropped.** `OpenFolderAsync` gated on
+   `folder.Path is { IsFile: false }`, but `Uri.IsFile` is a *scheme* check (true for every
+   `file://` URI, folders included), so every folder was discarded. `OpenFilesAsync` shared the
+   pattern.
+3. **Drag-and-drop dead.** Avalonia's `DragDropDevice` only raises drag events when the first
+   `Interactive` ancestor has `DragDrop.AllowDrop=true` (an inherited flag). RetroAmp never set
+   it, so no drag event ever reached `OnDrop`.
+
+**Corrections implemented**
+
+- `RetroButton`/`LcdDisplay`/`VisualizerPanel`: local hit surface + pointer capture on press +
+  `InitialPressMouseButton` on release.
+- `DeckView`: context-menu rows made menu-local; playlist right-click position converted to deck
+  space at subscription.
+- `MainWindow.OpenFolderAsync`/`OpenFilesAsync`: accept the picker path unconditionally, project
+  `IsFile ? LocalPath : ToString()`, and log the add.
+- `MainWindow`: `DragDrop.SetAllowDrop(window, true)` + window-level DragOver/Drop handlers;
+  `OnDrop` sets `Handled`; a leftover duplicate handler registration was removed (harmless —
+  Avalonia's `EventRoute` skips a handler once `Handled` is set and `handledEventsToo=false` —
+  but redundant).
+- `WasapiOutput`: log `Pause`/`Resume` transitions for verifiable play state.
+
+**Files changed** (commit `e43a9a1`)
+
+`src/RetroAmp.App/Ui/RetroButton.cs`, `Ui/LcdDisplay.cs`, `Ui/VisualizerPanel.cs`, `Ui/DeckView.cs`,
+`MainWindow.cs`, `Audio/WasapiOutput.cs`.
+
+**Verification**
+
+- Unit suite: **51/51 passed** (47 core + 4 audio), pinned SDK, zero warnings.
+- Desktop synthetic verification: transport buttons, Winamp keys (Enter/X/C/Space/V/L/Shift+L/
+  +/-), volume slider, seek (timing-confirmed), pause/resume (state logs), playlist + settings
+  persistence across restart, clean close.
+- **Owner-verified (real world):** the owner added a real MP3 (`C:\MP3\div\...mp3`) through the
+  + FIL picker — added to the playlist, decoded (44100 Hz, 249208 ms) and playing. This confirms
+  the critical add→play path with compressed audio.
+- Norwegian dialog titles confirmed live: "Legg til lydfiler", "Velg mappe med musikk".
+
+**Remaining limitations / pending owner confirmation**
+
+- Folder import (+ MAPPE) and Explorer drag-and-drop end-to-end: root causes fixed and the code
+  paths are sound (`ScanTree` is unit-tested), but neither has been exercised end-to-end by the
+  owner yet.
+- Context menu: code reviewed and sound; the synthetic test was inconclusive (owner interacting
+  concurrently).
+- `PlaylistView.HitIndex`/`InsertIndex` use offset `HeaderHeight` (18) while rows draw at
+  `listTop` (21) — a 3px hit-test misalignment at row edges (row-centre clicks are correct).
+  Recorded for a future session with verification + republish.
+- Republishing `publish/RetroAmp` requires the owner to close the app (the exe is locked); the
+  current publish is functionally current.
+- The `InputProbe` diagnostic block in `MainWindow` is still present (final cleanup pass).
+
 ## Current status
 
-**Done:** all M1 steps (1–6). The app is playable: real decode → PCM → ring buffer → WASAPI
-with gapless preparation, the analyser tap drives the three visualisation modes, and the
-interface follows the Android reference (LCD, spectrum, playlist, transport, volume, Winamp
-keyboard, drag and drop, Norwegian text).
+**M1 recovery: implementation complete, critical path owner-verified.** All three root causes of
+the acceptance failures (dead buttons, picker dropping selections, dead drag-and-drop) are fixed
+with evidence; 51/51 unit tests pass; the owner has confirmed adding and playing a real MP3 through
+the picker. The app remains playable end-to-end: real decode → PCM → ring buffer → WASAPI with
+gapless preparation, the analyser tap drives the three visualisation modes, and the interface
+follows the Android reference (LCD, spectrum, playlist, transport, volume, Winamp keyboard,
+Norwegian text).
+
+**Remaining:** owner end-to-end confirmation of folder import and drag-and-drop; republish after
+the owner closes the app; final diagnostic cleanup (remove the InputProbe block). **M2 not started.**
 
 **Known problems (global)**
 
