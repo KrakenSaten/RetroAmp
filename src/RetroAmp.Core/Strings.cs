@@ -66,8 +66,12 @@ public static class Strings
     public const string LcdShuffle = "SHUF";
     public const string LcdRepeat = "REP";
 
-    /// <summary>Visualisation modes. The Windows build has no MilkDrop/projectM (native dependency).</summary>
-    public static readonly string[] VisModes = { "SPEKTRUM", "OSCILLOSKOP", "IRIS" };
+    /// <summary>
+    /// Visualisation modes. Indices are persisted (VisMode) and must match VisualizationRegistry
+    /// order. The Windows build has no MilkDrop/projectM yet (WP D evaluates the engine);
+    /// index 3 is RetroAmp's first GPU original.
+    /// </summary>
+    public static readonly string[] VisModes = { "SPEKTRUM", "OSCILLOSKOP", "IRIS", "AURORA" };
     public const string VisNoSignal = "INGEN SIGNALDATA";
     public const string CdVisMode = "Bytt visualisering";
 

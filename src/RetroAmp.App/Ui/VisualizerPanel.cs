@@ -2,19 +2,21 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
+using RetroAmp.App.Visualization;
 using RetroAmp.Core;
 
 namespace RetroAmp.App.Ui;
 
 /// <summary>
-/// RetroAmp's visualisation, ported from the Android reference's ClassicVisualizer: three modes
-/// driven by the same real audio data (Analyzer): 0 = spectrum with LED segments and peak hold,
-/// 1 = neon oscilloscope with afterglow, 2 = "Iris": magic eye, radial spectrum and two VU gauges.
-/// (No MilkDrop/projectM on Windows — native dependency.)
-///
-/// Analysis and drawing run only while the panel is on screen; when playback stops the readings
-/// fall to rest and then the frame loop halts entirely.
+/// Host for RetroAmp's visualisation. The current <c>VisMode</c> selects an entry from the
+/// <see cref="VisualizationRegistry"/>: the classic modes draw on the CPU through Avalonia's
+/// <see cref="DrawingContext"/>, while GPU visuals (RetroAmp Originals) render offscreen via
+/// Veldrid/D3D11 and are blitted in as a pixel buffer. Analysis and drawing run only while the
+/// panel is on screen and there is signal; when playback stops the readings fall to rest and then
+/// the frame loop halts entirely.
 /// </summary>
 public sealed class VisualizerPanel : Control
 {
@@ -23,9 +25,15 @@ public sealed class VisualizerPanel : Control
     public Action? OnTap { get; set; }
 
     private Analyzer? _analyzer;
-    private readonly VisRenderer _renderer = new();
     private readonly DispatcherTimer _timer;
     private bool _running;
+    private long _lastTickNs;
+
+    private readonly VisualizationRegistry _registry = VisualizationRegistry.CreateBuiltIn();
+    private IVisualization? _current;
+    private int _currentMode = -1;
+    private WriteableBitmap? _bitmap;
+    private bool _gpuFailed;
 
     public VisualizerPanel()
     {
@@ -33,6 +41,21 @@ public sealed class VisualizerPanel : Control
         ClipToBounds = true;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _timer.Tick += (_, _) => Tick();
+
+        // Warm the GPU backend on a background thread: the one-time (occasionally slow) D3D11
+        // driver initialisation must never block the UI thread on the first mode switch.
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                GpuBackend.Acquire();
+                Diag.Log("GPU backend ready (D3D11 warm-up).");
+            }
+            catch (Exception ex)
+            {
+                Diag.Log("GPU backend warm-up failed: " + ex.Message);
+            }
+        });
     }
 
     /// <summary>Creates the analyser from the engine's tap (call once after the engine exists).</summary>
@@ -47,7 +70,16 @@ public sealed class VisualizerPanel : Control
         var analyzer = _analyzer;
         if (analyzer == null) { StopLoop(); return; }
         bool playing = State.PlayState == PlayState.Playing;
-        analyzer.Update(VisRenderer.NowNs(), playing);
+        long now = VisRenderer.NowNs();
+        double dt = _lastTickNs == 0 ? 0.016 : Math.Clamp((now - _lastTickNs) / 1e9, 0.001, 0.1);
+        _lastTickNs = now;
+
+        analyzer.Update(now, playing);
+        EnsureCurrentVisual();
+
+        if (_current is IGpuVisualization gpu)
+            BlitGpu(gpu, MakeFrame(analyzer, now, dt, playing));
+
         InvalidateVisual();
         if (!playing && analyzer.Silent) StopLoop();
     }
@@ -57,6 +89,8 @@ public sealed class VisualizerPanel : Control
     {
         var analyzer = _analyzer;
         if (analyzer == null) return;
+        // Mode switches must take effect (and GPU visuals resize) even while the loop is stopped.
+        EnsureCurrentVisual();
         bool playing = State.PlayState == PlayState.Playing;
         if (playing || !analyzer.Silent)
         {
@@ -69,6 +103,92 @@ public sealed class VisualizerPanel : Control
     {
         _running = false;
         _timer.Stop();
+    }
+
+    private VisualizationFrame MakeFrame(Analyzer analyzer, long now, double dt, bool playing) =>
+        new(analyzer, now, dt, Math.Max(16, Bounds.Width - 20), Math.Max(16, Bounds.Height - 20), playing);
+
+    /// <summary>
+    /// Select the visualization for the current mode and (re)initialise it for the current size.
+    /// A GPU failure latches: the panel then permanently shows Iris instead of the GPU mode.
+    /// </summary>
+    private void EnsureCurrentVisual()
+    {
+        if (_analyzer == null) return;
+
+        int mode = Math.Clamp(State.VisMode, 0, _registry.Count - 1);
+        IVisualization next = _registry.At(mode);
+        if (next is IGpuVisualization && _gpuFailed) next = _registry.At(2); // Iris fallback
+
+        if (!ReferenceEquals(next, _current))
+        {
+            if (_current != null)
+            {
+                try { _current.Shutdown(); }
+                catch (Exception ex) { Diag.Log("Vis shutdown failed: " + ex.Message); }
+            }
+            _current = next;
+            _currentMode = -1;
+        }
+
+        if (_current is not IGpuVisualization gpu)
+        {
+            _currentMode = mode; // CPU visuals are size-independent
+            return;
+        }
+
+        // Physical size of the drawing area: panel bounds minus the bezel/clip insets (3 + 7 per
+        // side), in device pixels — the GPU renders 1:1, the host blits at DIP scale.
+        double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
+        int pw = (int)Math.Round(Math.Max(16, Bounds.Width - 20) * scale);
+        int ph = (int)Math.Round(Math.Max(16, Bounds.Height - 20) * scale);
+        if (_currentMode == mode && gpu.FramebufferWidth == pw && gpu.FramebufferHeight == ph) return;
+
+        try
+        {
+            gpu.Initialize(pw, ph, scale);
+            _currentMode = mode;
+        }
+        catch (Exception ex)
+        {
+            // Any GPU failure (no device, shader compile, driver hiccup) degrades to Iris —
+            // a visualization fault must never crash the app or touch playback.
+            _gpuFailed = true;
+            Diag.Log("GPU visual unavailable, falling back to IRIS: " + ex);
+            var fallback = _registry.At(2);
+            _current = fallback;
+            _currentMode = 2;
+        }
+    }
+
+    /// <summary>Render one GPU frame and copy it into the blit bitmap. Failures latch to Iris.</summary>
+    private unsafe void BlitGpu(IGpuVisualization gpu, VisualizationFrame frame)
+    {
+        try
+        {
+            gpu.RenderFrame(frame);
+            int bw = gpu.FramebufferWidth, bh = gpu.FramebufferHeight;
+            if (bw <= 0 || bh <= 0) return;
+            if (_bitmap == null || _bitmap.PixelSize.Width != bw || _bitmap.PixelSize.Height != bh)
+            {
+                _bitmap?.Dispose();
+                _bitmap = new WriteableBitmap(new PixelSize(bw, bh), new Vector(96, 96),
+                    PixelFormat.Bgra8888, AlphaFormat.Premul);
+            }
+            using (var locked = _bitmap.Lock())
+            {
+                // The GPU framebuffer is tightly packed BGRA; Avalonia's Bgra8888 buffer must match.
+                if (locked.RowBytes != bw * 4)
+                    throw new InvalidOperationException($"Unexpected bitmap stride {locked.RowBytes} (expected {bw * 4}).");
+                gpu.ReadPixelsBgra(new Span<byte>((void*)locked.Address, locked.RowBytes * bh));
+            }
+        }
+        catch (Exception ex)
+        {
+            // Never let a visualization fault kill the frame loop or playback; latch to Iris.
+            _gpuFailed = true;
+            Diag.Log("GPU visualisation failed, falling back to IRIS: " + ex);
+        }
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -107,24 +227,28 @@ public sealed class VisualizerPanel : Control
         var analyzer = _analyzer;
         if (analyzer == null) { base.Render(context); return; }
 
-        int mode = State.VisMode;
         using (context.PushClip(area.Inflate(-7)))
         {
             double iw = area.Width - 14, ih = area.Height - 14;
             using (context.PushTransform(Matrix.CreateTranslation(7, 7)))
             {
-                switch (mode)
+                var current = _current;
+                if (current is ICpuVisualization cpu)
                 {
-                    case 1: _renderer.Scope(context, analyzer, iw, ih); break;
-                    case 0: _renderer.Spectrum(context, analyzer, iw, ih); break;
-                    default: _renderer.Iris(context, analyzer, iw, ih); break; // also the fallback when MilkDrop is missing
+                    cpu.Render(context, new VisualizationFrame(analyzer, VisRenderer.NowNs(), 0.016,
+                        iw, ih, State.PlayState == PlayState.Playing));
+                }
+                else if (current is IGpuVisualization && _bitmap != null)
+                {
+                    context.DrawImage(_bitmap, new Rect(0, 0, _bitmap.PixelSize.Width, _bitmap.PixelSize.Height), new Rect(0, 0, iw, ih));
                 }
             }
         }
 
-        // Mode label top-left.
+        // Mode label top-left (Iris label while a GPU failure is latched).
         bool playing = State.PlayState == PlayState.Playing;
-        string label = playing && !analyzer.HasSignal ? Strings.VisNoSignal : Strings.VisModes[Math.Clamp(mode, 0, 2)];
+        int labelMode = _gpuFailed && State.VisMode >= 3 ? 2 : Math.Clamp(State.VisMode, 0, Strings.VisModes.Length - 1);
+        string label = playing && !analyzer.HasSignal ? Strings.VisNoSignal : Strings.VisModes[labelMode];
         var lt = LcdDisplay.LcdText(label, Dims.Mono, 9, RetroColors.LcdHint, bold: true);
         context.DrawText(lt, new Point(0, -2));
 

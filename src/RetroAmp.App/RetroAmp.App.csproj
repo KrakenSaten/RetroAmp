@@ -9,6 +9,8 @@
     <RootNamespace>RetroAmp.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\retroamp.ico</ApplicationIcon>
+    <!-- GPU readback blits map the writeable bitmap buffer into a Span (Visualization). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,6 +22,10 @@
     <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
     <PackageReference Include="NAudio" Version="$(NaudioVersion)" />
+    <!-- M3 WP B: Veldrid (thin GPU HAL; D3D11 backend) for RetroAmp Originals visualizations. -->
+    <PackageReference Include="Veldrid" Version="$(VeldridVersion)" />
+    <!-- Explicit pin: overrides Veldrid's transitive Newtonsoft.Json 9.0.1 (vulnerable). -->
+    <PackageReference Include="Newtonsoft.Json" Version="$(NewtonsoftVersion)" />
   </ItemGroup>
 
   <ItemGroup>

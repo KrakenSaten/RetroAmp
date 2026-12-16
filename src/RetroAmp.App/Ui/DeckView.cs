@@ -78,6 +78,7 @@ public sealed class DeckView : Panel
             OnWheelVolume = delta => engine.ChangeVolume((float)delta),
         };
         _vis = new VisualizerPanel { OnTap = ToggleVisExpanded };
+        _vis.InitAnalyzer(engine);
 
         _seek = new RetroSlider
         {

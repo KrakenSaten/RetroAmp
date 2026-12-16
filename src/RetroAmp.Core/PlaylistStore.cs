@@ -26,7 +26,7 @@ public sealed record Settings
     /// </summary>
     public IReadOnlyList<string> Folders { get; init; } = Array.Empty<string>();
 
-    public static int VisModeCount => 3;
+    public static int VisModeCount => 4;
 
     /// <summary>Clamps everything into range, like the Android loadSettings does.</summary>
     public Settings Clamped() => new()

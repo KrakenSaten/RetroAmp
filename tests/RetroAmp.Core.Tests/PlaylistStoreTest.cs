@@ -113,4 +113,13 @@ public class PlaylistStoreTest : IDisposable
         Assert.False(s.Shuffle);
         Assert.Equal(-1, s.Current);
     }
+
+    [Fact]
+    public void VisModeCountMatchesModeLabels()
+    {
+        // The persisted VisMode index space and the display labels must stay in sync —
+        // VisualizationRegistry (App layer) is built in the same order.
+        Assert.Equal(Strings.VisModes.Length, Settings.VisModeCount);
+        Assert.Equal(4, Settings.VisModeCount); // 3 classics + AURORA (M3 WP B)
+    }
 }

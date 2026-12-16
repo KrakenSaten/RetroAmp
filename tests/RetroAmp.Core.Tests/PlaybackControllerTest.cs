@@ -380,4 +380,19 @@ public class PlaybackControllerTest : IDisposable
         WaitUntil(() => _engine.State.PlayState == PlayState.Playing);
         Assert.True(_output.IsPlaying);
     }
+
+    [Fact]
+    public void CycleVisModeWrapsThroughAllModes()
+    {
+        // M3 WP B: the mode count grew to 4 (RetroAmp Originals joined the classics); cycling
+        // must visit every mode and wrap from the last back to the first.
+        int count = Strings.VisModes.Length;
+        for (int expected = 1; expected < count; expected++)
+        {
+            _engine.CycleVisMode();
+            WaitUntil(() => _engine.State.VisMode == expected);
+        }
+        _engine.CycleVisMode();
+        WaitUntil(() => _engine.State.VisMode == 0);
+    }
 }

@@ -7,5 +7,9 @@
     <AvaloniaVersion>12.2.1</AvaloniaVersion>
     <NaudioVersion>3.3.0</NaudioVersion>
     <XunitVersion>2.9.3</XunitVersion>
+    <!-- M3 WP B: GPU visualization backend (Veldrid HAL over D3D11; verified on target hardware).
+         Newtonsoft.Json is pinned up to override Veldrid's transitive 9.0.1 (known vulnerability). -->
+    <VeldridVersion>4.9.0</VeldridVersion>
+    <NewtonsoftVersion>13.0.4</NewtonsoftVersion>
   </PropertyGroup>
 </Project>
