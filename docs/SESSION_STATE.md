@@ -1,74 +1,67 @@
 # RetroAmp Windows — Session State (M1 Recovery)
 
-**Updated:** 2026-12-16 ~11:50 (local) · **Session:** M1 recovery — owner acceptance round 2 (drag-and-drop)
-**Git HEAD:** 66ab90b (master) — working tree clean
+**Updated:** 2026-12-16 ~12:25 (local) · **Session:** M1 recovery — drag-and-drop root cause found + fixed
+**Git HEAD:** 229f666 (master) — working tree clean
 **Last known good commit:** 4c698ac (M1 step 6)
 
-## Owner acceptance round 2 (2026-12-16)
+## Status: DnD defect root-caused and fixed (awaiting republish + owner acceptance)
 
-Owner re-tested the running app. Results:
-- **PASS:** adding individual MP3 files (button/picker), adding a whole folder (+ MAPPE), actual MP3 playback.
-- **FAIL:** drag and drop of individual MP3 files from Explorer, and of entire folders. Neither works.
+The owner's diagnostic-build drag test produced the decisive evidence in
+`%LOCALAPPDATA%\RetroAmp\m0-diag.log`:
 
-So the earlier "AllowDrop fixed drag-and-drop" conclusion was incomplete: the AllowDrop fix IS in
-the build the owner tested (verified: the 09:59 publish DLL contains `SetAllowDrop`), yet Explorer
-drops still do nothing. File/folder add and playback are confirmed working — do not regress them.
+    DnD: DragEnter arrived (items=2)
+    DnD: DragOver arrived (first of a drag)
+    Drop: 2 item(s), 0 path(s):
+    Drop: no usable paths in the drop data
+    Drop: 8 item(s), 0 path(s):     ← multi-file drag
 
-## Drag-and-drop investigation (this round)
+So OLE delivery **works** (DragEnter/DragOver/Drop fire; STA, AllowDrop, UIPI all ruled out) and
+the DataTransfer **contains** the files/folders — but `CollectPaths` extracted **zero** paths.
 
-Avalonia 12.2.1 source traced end to end (sparse clone at %TEMP%\avalonia-src):
-- The Win32 backend registers the window as an OLE drop target only when `OleContext.Current` is
-  non-null → requires the UI thread to be **STA** (`OleContext.IsValidOleThread`).
-- `DragDropDevice.GetTarget` only raises drag events when the hit element's first `Interactive`
-  ancestor has `DragDrop.AllowDrop=true` (an **inherited** attached property).
-- Explorer file/folder drops arrive as CF_HDROP / shell virtual files → wrapped as `IStorageItem`.
+### Root cause
 
-**Runtime diagnostic (built + launched this round) proves all documented conditions are met:**
+`DataTransfer.Items` enumerates `DataTransferItem` **wrappers** (not the raw values). The old
+`CollectPaths` type-switched on the wrapper itself (`case IStorageItem`, `case string`) — a wrapper
+is never an `IStorageItem` nor a `string`, so every item fell through and no path was ever
+collected. (A single-file drag shows `items=2`: one `IStorageItem` + one wrapper for the non-file
+formats.)
 
-    DnD diag: thread=2 apartment=STA uiThread=True allowDrop(window)=True allowDrop(deck)=True
+### Fix (commit 229f666)
 
-The UI thread is STA, on the UI thread, AllowDrop set on the window and inherited by the deck. So
-the cause is **not** STA and **not** AllowDrop/inheritance. Remaining candidates (only observable
-during a real drag): `RegisterDragDrop` failing, OLE events not delivered (UIPI/ARM64), the
-`GetTarget` hit-test returning null at the drop point, or empty/odd drop data.
+- `CollectPaths` now reads paths via Avalonia's typed accessor `DataTransfer.TryGetFiles()`
+  (`TryGetValues(DataFormat.File)` → unwraps each item to its `IStorageItem`, collects **all** of
+  them, skips the non-file wrapper), then projects with the same `MediaLibrary.ProjectStoragePath`
+  the pickers use. A `TryGetText()` fallback covers sources putting `file://` URIs on the text
+  format.
+- `OnDrop` keeps folder→`AddFolder` / file→`AddPaths` classification (the engine already skips
+  unsupported files gracefully and scans folders audio-only) and now logs failures
+  (`Drop failed: …`) instead of swallowing them.
+- Temporary DnD diagnostics removed (startup apartment/AllowDrop probe, per-event
+  DragEnter/DragOver/DragLeave logging, `_dragOverLogged`). Operational drop logging kept.
 
-**Diagnostic build published** (`publish/RetroAmp`, 11:45) and verified to contain the diagnostic
-strings. It logs every drag event that arrives:
-`DnD: DragEnter arrived (items=N)`, `DragOver (first)`, `DragLeave`, `Drop: N item(s)` + paths.
-A real Explorer drag localizes the break:
-- No DragEnter/DragOver during the drag → events not delivered (RegisterDragDrop / OLE / UIPI).
-- DragEnter/Drop fire with items=0 → drop data empty/odd (CF_HDROP parsing).
-- Drop with items>0 but no tracks added → path projection (`CollectPaths`).
+### Verification so far
 
-A verification instance is currently running (launched from the agent shell). For a clean test the
-owner should launch `publish\RetroAmp\RetroAmp.exe` from Explorer (normal integrity) and drag onto it.
+- win-arm64 Release build: 0 errors, 0 warnings.
+- Existing suite: **52/52** (Core 48 + Audio 4). No regressions.
+- Data flow source-verified: `TryGetFiles` → `TryGetValues` → `TryGetValue` → `TryGetRaw as
+  IStorageItem` → `ProjectStoragePath(item.Path)` → `LocalPath`.
+- **Not yet verified:** a real Explorer drag (the owner's final acceptance test) and the republish.
 
-## Fixes this round
+## Blocked on / next actions
 
-- **PlaylistView 3px hit-test offset — FIXED.** Rows draw at `listTop = BezelInset + HeaderHeight`
-  (21) but `HitIndex`/`InsertIndex` used only `HeaderHeight` (18) → the bottom 3px of each row
-  hit-tested as the next row. Both now use a shared `ListTop`; the `BezelInset` constant is also
-  used by Render so the two cannot drift. (66ab90b)
-- **Obsolete InputProbe removed** from MainWindow (its add-path bug is fixed + owner-verified);
-  operational error logging kept. (66ab90b)
-- **DnD diagnostics added** (temporary; remove once DnD is confirmed fixed). (66ab90b)
-
-## Verification
-
-- Unit tests: **52/52** (Core 48 + Audio 4), pinned SDK, win-arm64. No regressions.
-- win-arm64 Release build + self-contained publish succeed (0 warnings).
-- Published exe launched and logged the DnD diagnostic (above) — the build runs.
-
-## Next concrete actions
-
-1. **Owner drag test** with the diagnostic build → read `%LOCALAPPDATA%\RetroAmp\m0-diag.log`
-   (`DnD:` lines) → localize the break (delivery vs data vs projection) → implement the fix.
-2. Once DnD is confirmed fixed: remove the temporary DnD diagnostics, republish the clean build.
-3. Keep the file/folder picker + playback untouched (owner-confirmed working).
+1. **Republish** `publish/RetroAmp` (self-contained win-arm64). BLOCKED: two instances are running
+   from that folder and lock `RetroAmp.dll` — PID 8732 (owner's test instance, started 12:07:52)
+   and PID 10368 (agent verification instance, started 11:47:49). Do NOT terminate without the
+   owner's permission. Once closed: `dotnet publish src/RetroAmp.App -c Release -r win-arm64
+   --self-contained true -o publish/RetroAmp`, then verify the published DLL contains the fix.
+2. **Owner final acceptance test:** launch the published exe from Explorer and drag (a) one MP3,
+   (b) several MP3s, (c) a folder, (d) mixed — confirm playlist insertion + playback. Read the
+   `Drop:` log lines to confirm paths are extracted.
 
 ## Notes
 
 - Do NOT modify the owner's music files; test audio lives in `%TEMP%\retroamp-test-audio`.
 - Android reference `C:\dev\RetroAmp` is read-only.
 - Diagnostic log: `%LOCALAPPDATA%\RetroAmp\m0-diag.log`.
-- Do not terminate the owner's app without asking; a verification instance is running (agent-launched).
+- Do not begin M2. Do not push/tag/PR. File/folder pickers + playback are owner-confirmed working —
+  keep them untouched.

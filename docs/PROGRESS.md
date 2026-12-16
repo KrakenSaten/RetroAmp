@@ -220,20 +220,47 @@ owner Explorer drag will localize the break. The file/folder pickers and playbac
 - Obsolete `InputProbe` diagnostic block removed from `MainWindow`; operational error logging kept.
 - Context menu and wheel-volume end-to-end confirmation remain pending owner interaction.
 
+**Owner acceptance round 3 (2026-12-16) — drag-and-drop root cause found and fixed**
+
+The owner re-tested with the diagnostic build and dragged real files/folders from Explorer. The log
+localized the break precisely:
+
+    DnD: DragEnter arrived (items=2)
+    Drop: 2 item(s), 0 path(s):
+    Drop: no usable paths in the drop data
+    Drop: 8 item(s), 0 path(s):
+
+OLE delivery works (DragEnter/DragOver/Drop fire) and the drop DataTransfer contains the items, but
+path extraction returned zero. Root cause: `DataTransfer.Items` enumerates `DataTransferItem`
+wrappers, and `CollectPaths` type-switched on the wrapper itself (`case IStorageItem` / `case
+string`), which never matches — so every item was skipped.
+
+Fix (commit `229f666`): `CollectPaths` now reads the paths through Avalonia's typed accessor
+`DataTransfer.TryGetFiles()` (which unwraps each item to its `IStorageItem` and collects all of
+them), projected with the same `MediaLibrary.ProjectStoragePath` the pickers use; a `TryGetText()`
+fallback covers text-format `file://` URIs. `OnDrop` keeps the folder→`AddFolder` / file→`AddPaths`
+classification (the engine already skips unsupported files and scans folders audio-only) and now
+logs failures. The temporary DnD diagnostics were removed; operational drop logging kept.
+
+Verification: win-arm64 build clean (0 warnings); suite **52/52**; data flow source-verified. A real
+Explorer drag (owner acceptance) and the republish are the remaining steps — the republish is
+blocked while two instances run from `publish/RetroAmp` (owner permission required to close them).
+
 ## Current status
 
-**M1 recovery: file/folder add + playback owner-verified; drag-and-drop under investigation.**
-Adding individual MP3 files, adding a whole folder and MP3 playback are confirmed working by the
-owner. Explorer drag-and-drop (files and folders) still fails despite the AllowDrop fix; runtime
-diagnostics rule out STA and AllowDrop/inheritance as the cause, and a diagnostic build that logs
-every drag event is published for an owner drag test to localize the remaining break. 52/52 unit
-tests pass (win-arm64). The app remains playable end-to-end: real decode → PCM → ring buffer →
-WASAPI with gapless preparation, the analyser tap drives the three visualisation modes, and the
-interface follows the Android reference (LCD, spectrum, playlist, transport, volume, Winamp
-keyboard, Norwegian text).
+**M1 recovery: drag-and-drop root cause found and fixed; republish + owner acceptance pending.**
+File/folder add and playback are owner-verified. Explorer drag-and-drop failed because `CollectPaths`
+type-tested Avalonia's `DataTransferItem` wrappers instead of unwrapping them; it now reads the
+paths through the typed `DataTransfer.TryGetFiles()` accessor (all files/folders, projected with the
+pickers' `ProjectStoragePath`), with a text fallback and failure logging. The temporary DnD
+diagnostics are removed. 52/52 unit tests pass (win-arm64); the win-arm64 build is clean. The app
+remains playable end-to-end: real decode → PCM → ring buffer → WASAPI with gapless preparation, the
+analyser tap drives the three visualisation modes, and the interface follows the Android reference
+(LCD, spectrum, playlist, transport, volume, Winamp keyboard, Norwegian text).
 
-**Remaining:** owner drag test with the diagnostic build → fix the localized DnD break → remove the
-temporary DnD diagnostics → republish the clean build. **M2 not started.**
+**Remaining:** republish `publish/RetroAmp` (blocked while two instances run from it — owner
+permission required to close) → owner final acceptance test (drag single/multiple files, folders and
+mixed selections; confirm insertion + playback). **M2 not started.**
 
 **Known problems (global)**
 
