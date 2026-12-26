@@ -24,6 +24,16 @@ public sealed class TransportGlyph : Control, IGlyphControl
     public Color GlyphColor { get => GetValue(GlyphColorProperty); set => SetValue(GlyphColorProperty, value); }
     public bool Glow { get => GetValue(GlowProperty); set => SetValue(GlowProperty, value); }
 
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        // The glyph draws from these properties; without invalidation an icon change
+        // (play <-> pause, colour, glow) leaves the previous symbol on screen until
+        // something else happens to redraw the button.
+        if (change.Property == IconProperty || change.Property == GlyphColorProperty || change.Property == GlowProperty)
+            InvalidateVisual();
+    }
+
     protected override Size MeasureOverride(Size availableSize) => new(16, 12);
 
     public override void Render(DrawingContext context)
@@ -110,6 +120,15 @@ public sealed class PanelGlyph : Control, IGlyphControl
 
     public PanelIcon Icon { get => GetValue(IconProperty); set => SetValue(IconProperty, value); }
     public Color GlyphColor { get => GetValue(GlyphColorProperty); set => SetValue(GlyphColorProperty, value); }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        // Same contract as TransportGlyph: property changes that affect the drawing must
+        // invalidate it, or the previous icon stays on screen.
+        if (change.Property == IconProperty || change.Property == GlyphColorProperty)
+            InvalidateVisual();
+    }
 
     protected override Size MeasureOverride(Size availableSize) => new(14, 11);
 

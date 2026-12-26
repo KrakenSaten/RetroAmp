@@ -29,18 +29,31 @@ public sealed class VisualizerPanel : Control
     private bool _running;
     private long _lastTickNs;
 
-    private readonly VisualizationRegistry _registry = VisualizationRegistry.CreateBuiltIn();
+    private readonly VisualizationRegistry _registry;
     private IVisualization? _current;
     private int _currentMode = -1;
     private WriteableBitmap? _bitmap;
+    /// <summary>Set only when the GPU backend itself is unavailable (D3D11 device creation
+    /// failed): every GPU mode then degrades to Iris.</summary>
     private bool _gpuFailed;
+    /// <summary>Modes that failed while the backend was healthy (e.g. MilkDrop's WGL FB0
+    /// surface defect). Each latches to Iris on its own — other GPU modes keep rendering.</summary>
+    private readonly HashSet<int> _failedModes = new();
     private int _pvLastPreset = int.MinValue; // last pushed preset state (IPresetVisualization)
     private bool _pvLastAuto;
     private IPresetVisualization? _pvSubscribed;   // guard: subscribe each preset visual once
 
-    public VisualizerPanel()
+    public VisualizerPanel() : this(VisualizationRegistry.CreateBuiltIn(), initializeCursor: true) { }
+
+    /// <summary>Test seam: inject a registry (e.g. of fakes) instead of the built-in visuals.
+    /// Skips the platform-provided hand cursor (no Avalonia platform locator in unit tests);
+    /// everything else — timer, warm-up, decision path — behaves exactly as in production.</summary>
+    internal VisualizerPanel(VisualizationRegistry registry) : this(registry, initializeCursor: false) { }
+
+    private VisualizerPanel(VisualizationRegistry registry, bool initializeCursor)
     {
-        Cursor = new Cursor(StandardCursorType.Hand);
+        _registry = registry;
+        if (initializeCursor) Cursor = new Cursor(StandardCursorType.Hand);
         ClipToBounds = true;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _timer.Tick += (_, _) => Tick();
@@ -60,6 +73,9 @@ public sealed class VisualizerPanel : Control
             }
         });
     }
+
+    /// <summary>Test seam: the visualization currently selected for rendering.</summary>
+    internal IVisualization? CurrentForTesting => _current;
 
     /// <summary>Creates the analyser from the engine's tap (call once after the engine exists).</summary>
     public void InitAnalyzer(PlaybackController engine)
@@ -137,7 +153,9 @@ public sealed class VisualizerPanel : Control
 
     /// <summary>
     /// Select the visualization for the current mode and (re)initialise it for the current size.
-    /// A GPU failure latches: the panel then permanently shows Iris instead of the GPU mode.
+    /// A GPU failure latches with scoped reach: backend unavailability degrades every GPU mode
+    /// to Iris, while a single visualization's failure degrades only that mode (see
+    /// <see cref="LatchGpuFailure"/>).
     /// </summary>
     private void EnsureCurrentVisual()
     {
@@ -145,7 +163,9 @@ public sealed class VisualizerPanel : Control
 
         int mode = Math.Clamp(State.VisMode, 0, _registry.Count - 1);
         IVisualization next = _registry.At(mode);
-        if (next is IGpuVisualization && _gpuFailed) next = _registry.At(2); // Iris fallback
+        // Fault isolation: Iris replaces a GPU mode only when the backend is gone globally
+        // (_gpuFailed) or that specific mode failed earlier this session (_failedModes).
+        if (next is IGpuVisualization && (_gpuFailed || _failedModes.Contains(mode))) next = _registry.At(2);
 
         if (!ReferenceEquals(next, _current))
         {
@@ -203,14 +223,29 @@ public sealed class VisualizerPanel : Control
         }
         catch (Exception ex)
         {
-            // Any GPU failure (no device, shader compile, driver hiccup) degrades to Iris —
-            // a visualization fault must never crash the app or touch playback.
-            _gpuFailed = true;
-            Diag.Log("GPU visual unavailable, falling back to IRIS: " + ex);
+            // A visualization fault must never crash the app or touch playback. Scope the
+            // latch: backend unavailable -> every GPU mode degrades; otherwise only this
+            // mode degrades (MilkDrop's WGL FB0 defect must not kill the D3D11 modes).
+            LatchGpuFailure(mode, next.Name, ex);
             var fallback = _registry.At(2);
             _current = fallback;
             _currentMode = 2;
         }
+    }
+
+    /// <summary>Records a GPU visualization failure and decides the latch scope. The global
+    /// latch (_gpuFailed — every GPU mode renders Iris) is reserved for true backend
+    /// unavailability: GpuBackend.IsReady is false only when D3D11 device creation failed.
+    /// A failure of a single visualization (MilkDrop's WGL FB0 surface defect, a shader or
+    /// driver issue in one engine) latches only that mode for the session.</summary>
+    private void LatchGpuFailure(int mode, string visualName, Exception ex)
+    {
+        bool backendReady = GpuBackend.IsReady;
+        if (backendReady) _failedModes.Add(mode);
+        else _gpuFailed = true;
+        Diag.Log($"GPU visual '{visualName}' (mode {mode}) failed"
+            + (backendReady ? "" : " — GPU backend unavailable")
+            + ", falling back to IRIS: " + ex.Message);
     }
 
     /// <summary>Render one GPU frame and copy it into the blit bitmap. Failures latch to Iris.</summary>
@@ -237,9 +272,10 @@ public sealed class VisualizerPanel : Control
         }
         catch (Exception ex)
         {
-            // Never let a visualization fault kill the frame loop or playback; latch to Iris.
-            _gpuFailed = true;
-            Diag.Log("GPU visualisation failed, falling back to IRIS: " + ex);
+            // Never let a visualization fault kill the frame loop or playback. Scope the
+            // latch like EnsureCurrentVisual: per-mode unless the backend itself is gone.
+            int mode = _currentMode >= 0 ? _currentMode : Math.Clamp(State.VisMode, 0, _registry.Count - 1);
+            LatchGpuFailure(mode, gpu.Name, ex);
         }
     }
 
@@ -297,9 +333,10 @@ public sealed class VisualizerPanel : Control
             }
         }
 
-        // Mode label top-left (Iris label while a GPU failure is latched).
+        // Mode label top-left (Iris label while the selected mode is latched to the fallback).
         bool playing = State.PlayState == PlayState.Playing;
-        int labelMode = _gpuFailed && State.VisMode >= 3 ? 2 : Math.Clamp(State.VisMode, 0, Strings.VisModes.Length - 1);
+        bool latchedToIris = _gpuFailed || _failedModes.Contains(State.VisMode);
+        int labelMode = latchedToIris && State.VisMode >= 3 ? 2 : Math.Clamp(State.VisMode, 0, Strings.VisModes.Length - 1);
         string label = playing && !analyzer.HasSignal ? Strings.VisNoSignal : Strings.VisModes[labelMode];
         var lt = LcdDisplay.LcdText(label, Dims.Mono, 9, RetroColors.LcdHint, bold: true);
         context.DrawText(lt, new Point(0, -2));

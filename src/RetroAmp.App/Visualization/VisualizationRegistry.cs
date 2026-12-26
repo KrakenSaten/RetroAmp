@@ -34,6 +34,10 @@ public sealed class VisualizationRegistry
         return new VisualizationRegistry(list);
     }
 
+    /// <summary>Test seam: a registry over caller-supplied entries (fakes), in display order.</summary>
+    internal static VisualizationRegistry CreateForTesting(params IVisualization[] entries)
+        => new VisualizationRegistry(entries.ToList());
+
     public IReadOnlyList<IVisualization> Entries => _entries;
     public int Count => _entries.Count;
 

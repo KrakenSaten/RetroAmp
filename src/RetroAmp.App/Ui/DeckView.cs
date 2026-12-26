@@ -68,6 +68,14 @@ public sealed class DeckView : Panel
 
     private bool _visExpanded;
     private bool _showList;
+    // Seek-knob hold: while an async (MP3-path) seek is landing, the knob holds the committed
+    // target instead of snapping back to the old track's live position — PositionMs still
+    // reports the old track until the chain installs the new position, and snapping back and
+    // jumping forward reads as a broken slider. Released when the position lands, the track
+    // changes, playback stops, or a safety timeout expires.
+    private double? _seekHold;
+    private long _seekHoldSerial = -1;
+    private long _seekHoldUntil;
 
     public DeckView(PlaybackController engine, MainViewModel vm)
     {
@@ -92,12 +100,28 @@ public sealed class DeckView : Panel
             Fill = RetroColors.Brush(RetroColors.SeekFill),
             ValueFunc = () =>
             {
-                long pos = engine.PositionMs();
-                long? total = engine.DurationMs();
-                return total is > 0 ? (float)(pos / (double)total.Value) : 0f;
+                if (_seekHold is double held)
+                {
+                    long pos = engine.PositionMs();
+                    long? total = engine.DurationMs();
+                    bool landed = total is > 0 && Math.Abs(pos - held * total.Value) < 750;
+                    bool stale = engine.State.PlaySerial != _seekHoldSerial
+                        || engine.State.PlayState == PlayState.Stopped;
+                    if (landed || stale || Environment.TickCount64 > _seekHoldUntil) _seekHold = null;
+                    else return (float)held;
+                }
+                long p = engine.PositionMs();
+                long? t = engine.DurationMs();
+                return t is > 0 ? (float)(p / (double)t.Value) : 0f;
             },
             OnScrub = f => engine.SeekMessage(f),
-            OnCommit = f => engine.SeekToFraction(f),
+            OnCommit = f =>
+            {
+                _seekHold = f;
+                _seekHoldSerial = engine.State.PlaySerial;
+                _seekHoldUntil = Environment.TickCount64 + 3000;
+                engine.SeekToFraction(f);
+            },
         };
 
         _btnPrev = MakeButton(() => engine.Prev());
@@ -148,7 +172,7 @@ public sealed class DeckView : Panel
             OnCommit = f => engine.SetVolume(f, true),
         };
 
-        _btnList = MakeButton(() => { _showList = !_showList; InvalidateVisual(); }, toggle: true, visual: Dims.ButtonVisual);
+        _btnList = MakeButton(() => { _showList = !_showList; RelayoutDeck(); }, toggle: true, visual: Dims.ButtonVisual);
         _btnList.ContentControl = GlyphText(PanelIcon.List, Strings.BtnPlaylist);
         _btnShuffleC = MakeButton(() => engine.ToggleShuffle(), toggle: true, visual: Dims.ButtonVisual);
         _btnShuffleC.ContentControl = new PanelGlyph { Icon = PanelIcon.Shuffle, Width = 13, Height = 11 };
@@ -269,8 +293,28 @@ public sealed class DeckView : Panel
     private void ToggleVisExpanded()
     {
         _visExpanded = !_visExpanded;
-        InvalidateVisual();
+        RelayoutDeck();
         SyncState();
+    }
+
+    /// <summary>Marks the deck for a full re-layout and redraw. The expand/collapse and
+    /// list-mode flags change how <see cref="ArrangeOverride"/> positions the controls — not
+    /// the deck's size — so a render-only invalidation leaves the stale arrangement on screen
+    /// (and stale bounds steal clicks) until an unrelated resize happens to re-arrange. The
+    /// deck is the window's content: its ArrangeOverride only re-runs when the window re-arranges
+    /// it, and a self-invalidation on the deck (measure/arrange/visual) is not picked up by the
+    /// layout pass — the same as how a window resize re-arranges it — so the top level is
+    /// invalidated as well.</summary>
+    private void RelayoutDeck()
+    {
+        InvalidateMeasure();
+        InvalidateArrange();
+        if (TopLevel.GetTopLevel(this) is { } top)
+        {
+            top.InvalidateMeasure();
+            top.InvalidateArrange();
+        }
+        InvalidateVisual();
     }
 
     private void OnEngineStateChanged(EngineState state)
@@ -396,35 +440,46 @@ public sealed class DeckView : Panel
     {
         double w = finalSize.Width, h = finalSize.Height;
         double padX = 6;
-        bool wide = w >= 760 || (w >= 560 && h < 480);
+        // The wide layout needs room for both panes; below that band the tall/compact layouts
+        // take over. (A too-narrow right pane used to crush the bottom-bar text buttons.)
+        bool wide = w >= 760 || (w >= 680 && h < 480);
         bool compact = !wide && h < 420;
         bool roomy = h >= 300;
+
+        // Hide every layout-dependent control first; each arrange method reveals exactly the
+        // controls it places. Without this, bounds from a previous layout linger on screen
+        // (IsVisible stays true) and overlap — or steal clicks from — the current layout.
+        foreach (var c in LayoutDependentControls) c.IsVisible = false;
 
         if (_visExpanded)
         {
             ArrangeExpanded(new Rect(padX, 0, w - 2 * padX, h), compact);
-            return finalSize;
+        }
+        else
+        {
+            var content = new Rect(padX, 0, w - 2 * padX, h);
+            if (wide) ArrangeWide(content, h, roomy);
+            else if (!compact) ArrangeTall(content, h);
+            else ArrangeCompact(content, h);
         }
 
-        var content = new Rect(padX, 0, w - 2 * padX, h);
-        if (wide) ArrangeWide(content, h, roomy);
-        else if (!compact) ArrangeTall(content, h);
-        else ArrangeCompact(content, h);
-
-        // Everything below is positioned by the layout methods above; hide unused parts.
-        bool titleVisible = wide || !compact;
-        _title.IsVisible = titleVisible;
-        _btnList.IsVisible = compact;
-        foreach (var b in new[] { _btnAddFile, _btnAddFolder, _btnRemove, _btnClear })
-            b.IsVisible = wide || !compact;
-        foreach (var b in new[] { _btnShuffleC, _btnRepeatC, _btnVisC, _btnMenu })
-            b.IsVisible = compact;
-        _btnEject.IsVisible = wide;
         _menu.IsVisible = _menu.IsOpen;
         if (_menu.IsOpen)
             _menu.Arrange(new Rect(_menu.MenuAt, _menu.MenuSize));
         return finalSize;
     }
+
+    /// <summary>Every control whose placement — and therefore visibility — depends on the
+    /// active layout. The context menu is excluded (its visibility is driven by IsOpen).</summary>
+    private IEnumerable<Control> LayoutDependentControls => new Control[]
+    {
+        _title, _lcd, _vis, _seek,
+        _btnPrev, _btnPlay, _btnStop, _btnNext, _btnEject, _btnShuffle, _btnRepeat,
+        _playlist, _btnAddFile, _btnAddFolder, _btnRemove, _btnClear,
+        _btnList, _btnShuffleC, _btnRepeatC, _btnVisC, _btnMenu,
+        _btnVisPrev, _btnVisNext, _btnVisAuto, _btnVisClose, _btnVisMode, _visNameField,
+        _volume, _volumeIcon,
+    };
 
     private void ArrangeWide(Rect content, double h, bool roomy)
     {
@@ -436,6 +491,7 @@ public sealed class DeckView : Panel
         double y = content.Y;
         if (roomy)
         {
+            _title.IsVisible = true;
             _title.Arrange(new Rect(content.X, y, leftW, 18));
             y += 18;
         }
@@ -443,17 +499,21 @@ public sealed class DeckView : Panel
 
         _lcd.Slim = !roomy;
         double lcdH = roomy ? 82 : 52;
+        _lcd.IsVisible = true;
         _lcd.Arrange(new Rect(content.X, y, leftW, lcdH));
         y += lcdH + 3;
 
         double visH = Math.Max(0, content.Bottom - 2 - y - 54);
+        _vis.IsVisible = true;
         _vis.Arrange(new Rect(content.X, y, leftW, visH));
         y += visH + 3;
 
+        _seek.IsVisible = true;
         _seek.Arrange(new Rect(content.X, y, leftW, 18));
         y += 18 + 3;
         ArrangeControlRow(new Rect(content.X, y, leftW, 30), eject: true);
 
+        _playlist.IsVisible = true;
         _playlist.Arrange(new Rect(rightX, content.Y, rightW, Math.Max(0, h - content.Y - 26 - 2)));
         ArrangeBottomBar(new Rect(rightX, content.Bottom - 26 - 2, rightW, 26));
     }
@@ -461,22 +521,27 @@ public sealed class DeckView : Panel
     private void ArrangeTall(Rect content, double h)
     {
         double y = content.Y;
+        _title.IsVisible = true;
         _title.Arrange(new Rect(content.X, y, content.Width, 18));
         y += 18;
         _lcd.Slim = false;
+        _lcd.IsVisible = true;
         _lcd.Arrange(new Rect(content.X, y, content.Width, 82));
         y += 82 + 3;
 
         double visH = Math.Clamp(0.2 * h, 84, 176);
+        _vis.IsVisible = true;
         _vis.Arrange(new Rect(content.X, y, content.Width, visH));
         y += visH + 3;
 
+        _seek.IsVisible = true;
         _seek.Arrange(new Rect(content.X, y, content.Width, 18));
         y += 18 + 3;
         ArrangeControlRow(new Rect(content.X, y, content.Width, 30), eject: false);
         y += 30 + 3;
 
         double playlistH = Math.Max(0, content.Bottom - 2 - 26 - y);
+        _playlist.IsVisible = true;
         _playlist.Arrange(new Rect(content.X, y, content.Width, playlistH));
         ArrangeBottomBar(new Rect(content.X, content.Bottom - 26 - 2, content.Width, 26));
     }
@@ -484,15 +549,18 @@ public sealed class DeckView : Panel
     private void ArrangeCompact(Rect content, double h)
     {
         double y = content.Y + 3;
-        // Bottom stack: seek (18) + transport (30) + compact strip (26) + spacer (2).
-        double bottomY = content.Bottom - 2 - 26 - 30 - 18 - 3;
+        // Bottom stack, top to bottom: seek (18) + gap (3) + transport (30) + compact strip
+        // (26) + spacer (2). bottomY is where the seek row starts.
+        double bottomY = content.Bottom - 2 - 26 - 3 - 30 - 18;
         if (_showList)
         {
+            _playlist.IsVisible = true;
             _playlist.Arrange(new Rect(content.X, y, content.Width, Math.Max(0, bottomY - y)));
         }
         else
         {
             _lcd.Slim = true;
+            _lcd.IsVisible = true;
             _lcd.Arrange(new Rect(content.X, y, content.Width, 52));
             y += 52 + 3;
             double rowH = Math.Max(0, bottomY - y);
@@ -502,16 +570,22 @@ public sealed class DeckView : Panel
             _playlist.Preview = visW > 0;
             if (visW > 0)
             {
+                _vis.IsVisible = true;
                 _vis.Arrange(new Rect(content.X, y, visW, rowH));
+                _playlist.IsVisible = true;
                 _playlist.Arrange(new Rect(content.X + visW + 3, y, rowW - visW - 3, rowH));
             }
             else
             {
+                _playlist.IsVisible = true;
                 _playlist.Arrange(new Rect(content.X, y, rowW, rowH));
             }
         }
 
-        double sy = content.Bottom - 2 - 26 - 30 - 18;
+        // The seek row starts at bottomY (it used to start 3px lower, which pushed the
+        // transport row into the compact strip below it).
+        double sy = bottomY;
+        _seek.IsVisible = true;
         _seek.Arrange(new Rect(content.X, sy, content.Width, 18));
         ArrangeTransportRow(new Rect(content.X, sy + 18 + 3, content.Width, 30), eject: false);
         ArrangeCompactStrip(new Rect(content.X, content.Bottom - 2 - 26, content.Width, 26));
@@ -524,23 +598,31 @@ public sealed class DeckView : Panel
         double controls = compact ? 30 + 3 + 26 : 30;
         double stack = 3 + 26 + 3 + 18 + 3 + controls + 2;
         double visH = Math.Max(0, (content.Bottom - 2) - y - stack);
+        _vis.IsVisible = true;
         _vis.Arrange(new Rect(content.X, y, content.Width, visH));
         y += visH + 3;
 
         // Visualiser control bar: prev | name | next | AUTO | MODUS | close (Android reference).
         double barX = content.X;
         double btn = 30, autoW = 40, closeW = 30, modeW = 46;
+        _btnVisPrev.IsVisible = true;
         _btnVisPrev.Arrange(new Rect(barX, y, btn, 26)); barX += btn + 3;
+        _btnVisClose.IsVisible = true;
         _btnVisClose.Arrange(new Rect(content.Right - closeW, y, closeW, 26));
+        _btnVisMode.IsVisible = true;
         _btnVisMode.Arrange(new Rect(content.Right - closeW - 3 - modeW, y, modeW, 26));
+        _btnVisAuto.IsVisible = true;
         _btnVisAuto.Arrange(new Rect(content.Right - closeW - 3 - modeW - 3 - autoW, y, autoW, 26));
         double nextX = content.Right - closeW - 3 - modeW - 3 - autoW - 3 - btn;
+        _btnVisNext.IsVisible = true;
         _btnVisNext.Arrange(new Rect(nextX, y, btn, 26));
         double nameX = barX;
         double nameW = Math.Max(0, (nextX - 3) - nameX);
+        _visNameField.IsVisible = true;
         _visNameField.Arrange(new Rect(nameX, y, nameW, 26));
         y += 26 + 3;
 
+        _seek.IsVisible = true;
         _seek.Arrange(new Rect(content.X, y, content.Width, 18));
         y += 18;
         if (compact)
@@ -564,6 +646,12 @@ public sealed class DeckView : Panel
             (_btnPrev, 1), (_btnPlay, 1.35), (_btnStop, 1), (_btnNext, 1),
         };
         if (eject) transport.Add((_btnEject, 1));
+        // Reveal BEFORE arranging: ArrangeOverride's hide-first pass leaves these IsVisible=false,
+        // and a control arranged while invisible does not retain its bounds (it comes back at
+        // 0,0,0,0 and stops rendering / stealing its clicks). ArrangeBottomBar and
+        // ArrangeCompactStrip already reveal-then-arrange for the same reason.
+        foreach (var (c, _) in transport) c.IsVisible = true;
+        _btnShuffle.IsVisible = _btnRepeat.IsVisible = true;
         ArrangeWeighted(new Rect(area.X, area.Y, transportW, area.Height), transport, 3);
 
         double tx = area.X + transportW + 8;
@@ -575,26 +663,36 @@ public sealed class DeckView : Panel
     {
         var items = new List<(Control, double)> { (_btnPrev, 1), (_btnPlay, 1.35), (_btnStop, 1), (_btnNext, 1) };
         if (eject) items.Add((_btnEject, 1));
+        foreach (var (c, _) in items) c.IsVisible = true; // reveal before arrange (see ArrangeControlRow)
         ArrangeWeighted(area, items, 3);
     }
 
     private void ArrangeBottomBar(Rect area)
     {
-        // Text buttons (weight 4) + volume icon + volume slider (weight 1.7).
+        // Text buttons (weight 4) + volume icon + volume slider (weight 1.7). When the bar is
+        // too narrow for comfortable text buttons (the wide layout's narrow right pane), the
+        // volume is dropped so the four action buttons keep their full width.
+        bool withVolume = area.Width >= 380;
         double iconW = 14;
-        double avail = Math.Max(0, area.Width - 8 - 8 - iconW - 8);
-        double btnW = avail * 4 / 5.7;
+        double avail = Math.Max(0, area.Width - 8 - 8 - (withVolume ? iconW + 8 : 0));
+        double btnW = avail * (withVolume ? 4 / 5.7 : 1);
         double volW = avail * 1.7 / 5.7;
 
         double x = area.X;
         foreach (var btn in new[] { _btnAddFile, _btnAddFolder, _btnRemove, _btnClear })
         {
+            btn.IsVisible = true;
             btn.Arrange(new Rect(x, area.Y, Math.Max(0, btnW / 4 - 2.25), area.Height));
             x += btnW / 4 + 3;
         }
-        x = area.X + btnW + 8;
-        _volumeIcon.Arrange(new Rect(x + 8, area.Center.Y - 5.5, iconW, 11));
-        _volume.Arrange(new Rect(x + 8 + iconW + 8, area.Y, Math.Max(0, volW), area.Height));
+        if (withVolume)
+        {
+            x = area.X + btnW + 8;
+            _volumeIcon.IsVisible = true;
+            _volumeIcon.Arrange(new Rect(x + 8, area.Center.Y - 5.5, iconW, 11));
+            _volume.IsVisible = true;
+            _volume.Arrange(new Rect(x + 8 + iconW + 8, area.Y, Math.Max(0, volW), area.Height));
+        }
     }
 
     private void ArrangeCompactStrip(Rect area)
@@ -602,18 +700,28 @@ public sealed class DeckView : Panel
         // LISTE toggle, shuffle, repeat, vis, menu.
         double fixedBtn = 36;
         double menuW = 46;
-        double remaining = Math.Max(0, area.Width - 8 - fixedBtn * 2 - 3 - 8 - menuW);
+        // Width consumed by everything after the LISTE button: gap, shuffle, gap, repeat, gap,
+        // vis, gap, menu. The previous formula omitted the vis button and one gap, so the strip
+        // overflowed by ~39px and the menu button was clipped at the window's right edge on every
+        // compact layout (user-reachable down to MinWidth=480).
+        double fixedTotal = 8 + fixedBtn + 3 + fixedBtn + 8 + fixedBtn + 3 + menuW;
+        double remaining = Math.Max(0, area.Width - fixedTotal);
         double liste = Math.Max(40, remaining);
 
         double x = area.X;
+        _btnList.IsVisible = true;
         _btnList.Arrange(new Rect(x, area.Y, liste, area.Height));
         x += liste + 8;
+        _btnShuffleC.IsVisible = true;
         _btnShuffleC.Arrange(new Rect(x, area.Y, fixedBtn, area.Height));
         x += fixedBtn + 3;
+        _btnRepeatC.IsVisible = true;
         _btnRepeatC.Arrange(new Rect(x, area.Y, fixedBtn, area.Height));
         x += fixedBtn + 8;
+        _btnVisC.IsVisible = true;
         _btnVisC.Arrange(new Rect(x, area.Y, fixedBtn, area.Height));
         x += fixedBtn + 3;
+        _btnMenu.IsVisible = true;
         _btnMenu.Arrange(new Rect(x, area.Y, menuW, area.Height));
     }
 
