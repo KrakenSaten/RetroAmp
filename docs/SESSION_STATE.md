@@ -1,6 +1,6 @@
 # RetroAmp Windows — Session State (M2)
 
-**Updated:** 2026-12-26 (Europe/Oslo) · **Session:** M3 — WP D (MilkDrop Heritage) VERIFIED; WP D option (d) FB0-detection + Iris fallback VERIFIED; M2 header below is historical
+**Updated:** 2026-12-26 (Europe/Oslo) · **Session:** M3 — WP F (Crystal Nexus flagship original visualization) VERIFIED; WP D (MilkDrop Heritage) + option (d) VERIFIED; M2 header below is historical
 **Git HEAD:** ef52cc9 (master) — M2 committed locally (no push / no tag / no PR)
 **Accepted M1 baseline:** source `79ffd94` (fix `229f666`) · published `publish/RetroAmp` (12:41 build)
 **M2 delivery:** source `ef52cc9` · published `publish/RetroAmp` (win-arm64 self-contained M2 build, ARM64 PE32+)
@@ -133,10 +133,32 @@ renaissance. Authoritative continuation record: `docs/M3_EXECUTION.md`.
   byte-identical. Compatible-driver full-frame path: implemented but
   untestable on this machine (unit tests + code review; owner acceptance
   is the final gate). Full record: `docs/M3_EXECUTION.md` §WP D.
-- Next: owner review/acceptance of WP D + option (d); research track
-  (separate task, @researcher: newer projectM with FBO API / alternative
-  ICD) may propose a better route later; WP E/F (RetroAmp Originals) per
-  the mission plan.
+- **WP F (Crystal Nexus — flagship original visualization) — VERIFIED
+  (2026-12-26, task `t_fd7aa7f2`)**: RetroAmp's flagship original
+  visualization — one D3D11/Veldrid engine with four built-in variant looks
+  (signature «crystalline nexus» A+B hybrid as default, plus «nexus energy»,
+  «crystal lattice», «deep flow»), rendered **full-frame on SPARX** via the
+  proven D3D11 path (bypasses the WGL/FB0 defect that blocks MilkDrop).
+  `CrystalNexusVisual` implements `IGpuVisualization` + `IPresetVisualization`
+  on the shared `GpuBackend`, reusing the MilkDrop preset wiring/persistence
+  (variant navigation `[` / `]` / `R` / AUTO + persisted `VisPreset` /
+  `VisAuto`); the pure variant pool + audio-envelope mapping live in
+  `RetroAmp.Core/CrystalNexus` (unit-testable); everything is driven from the
+  shared Analyzer (no second analysis path). CRYSTAL NEXUS appended as the
+  6th mode (index 5) so every persisted `VisMode` keeps its meaning. Suite
+  125/125 (+16); `probes/CrystalNexusProbe` harness: all four variants
+  full-frame at 960×540 (bounding box 1.000×1.000, 4×4 grid lit 1.000, edge
+  margins lit) and audio-reactive (19 beats over the synthetic track); live
+  smoke: launched with `VisMode=5` → GPU backend ready, zero errors/latch,
+  owner state restored byte-identical. AURORA / MILKDROP / option-(d) latch
+  unaffected. Owner visual acceptance («is it the coolest?») is the final
+  gate. Full record: `docs/M3_EXECUTION.md` §WP F.
+- Next: owner visual acceptance of WP F (Crystal Nexus) — the «is it the
+  coolest?» gate is his; WP E (RetroAmp Originals rendering architecture)
+  and the WP G originals (Liquid Chromium, Event Horizon, Infinite
+  Architecture) per the mission plan. The Heritage track (MilkDrop/projectM)
+  is PARKED per owner decision 2026-12-26 — WP D + option (d) stay verified,
+  no further work.
 
 ## Notes
 - Do NOT modify the owner's music files; test audio lives in `%TEMP%\retroamp-test-audio`.

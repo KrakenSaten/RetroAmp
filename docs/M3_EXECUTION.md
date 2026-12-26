@@ -29,7 +29,7 @@ complete visualization management, native ARM64, offline operation.
 | C | Real-time audio analysis (PCM → visualizations) | P1 | VERIFIED (completed by WP B) |
 | D | MilkDrop Heritage (engine evaluation + presets) | P1 | **VERIFIED (2026-12-26)** |
 | E | RetroAmp Originals rendering architecture | P2 | PENDING |
-| F | Crystal Nexus (flagship original visualization) | P2 | PENDING |
+| F | Crystal Nexus (flagship original visualization) | P2 | **VERIFIED (2026-12-26)** |
 | G | Additional originals (Liquid Chromium, Event Horizon, Infinite Architecture) | P3 | PENDING |
 | H | Retro Classics (spectrum, oscilloscope, VU, waterfall) | P3 | PENDING |
 | I | Visualization Studio (library, embedded/expanded/immersive, Auto DJ) | P3 | PENDING |
@@ -699,3 +699,103 @@ findings survive scratch pruning):**
   review are the evidence (ratio 1:1 → `Healthy` → the engine proceeds
   exactly as before the probe existed). The owner's visual acceptance on a
   compatible machine (or after a driver fix) is the final gate.
+
+### WP F — Crystal Nexus (VERIFIED 2026-12-26, task `t_fd7aa7f2`)
+
+**Status: VERIFIED — implemented and committed on `master`.** RetroAmp's flagship
+original visualization: **one D3D11/Veldrid engine with four built-in variant
+looks**, rendered **full-frame on SPARX**. The D3D11 path bypasses the WGL/
+default-framebuffer defect that blocks MilkDrop on this machine — AURORA's WP B
+path already proved D3D11 renders full-frame here, so Crystal Nexus rides the
+same proven host path. Owner visual acceptance («is it the coolest?») is the
+final gate and stays with him; the technical evidence is below.
+
+**Creative basis:** owner scope decision «1» (motor + varianter, 2026-12-26)
+from concept exploration `t_5fb0b8b2` (The Artist: 3 directions + hybrid, 9
+concept frames; owner liked all, chose «motor + varianter» = one engine,
+several variant looks). Signature look = the A+B hybrid «crystalline nexus»
+(concept frame B3). Key frames archived to `docs/design/crystal-nexus/`
+(A1, B1, B3, C1 — downscaled 2720×1536 → 900×508; full-res originals remain in
+the transient ComfyUI output).
+
+**What was implemented:**
+- **Engine** (`Visualization/CrystalNexus/CrystalNexusVisual.cs`):
+  `IGpuVisualization` + `IPresetVisualization` on the shared `GpuBackend`
+  (D3D11). `B8_G8_R8_A8_UNorm` offscreen target (BGRA — the host memcpies
+  straight into an Avalonia `Bgra32` bitmap), staging-texture readback,
+  fullscreen triangle via a vertex buffer (probe-verified VB requirement),
+  HLSL compiled by the system d3dcompiler, re-Init safe (mode switches /
+  resizes / DPI), fault-isolated via `GpuUnavailableException` → Iris latch
+  (WP B policy). Driven entirely from the shared `Analyzer` — no second
+  analysis path.
+- **Variant pool** (`RetroAmp.Core/CrystalNexus/`): pure and unit-testable.
+  Four built-in looks share the one engine (a fragment-stage branch on the
+  variant selector): signature «crystalline nexus» (A+B hybrid, **default**),
+  «nexus energy» (A), «crystal lattice» (B), «deep flow» (C). Selection /
+  wrapping / randomisation / auto-rotation (30 s cadence — MilkDrop/projectM
+  and Android parity) + persisted-state push. No user import in WP F (preset-
+  library management is WP I).
+- **Audio mapping** (`CrystalNexusAudio.cs`): bass/treble/mid envelopes + a
+  64→16 band downsample from the shared Analyzer → shader uniforms. bass →
+  core flare + shockwave + scale pulse; mid → filament brightness + node
+  firing + travelling pulses; treble → sparks + glints + dispersion;
+  level/drive → expansion + density + light speed; beat → shockwave ring.
+- **Shaders** (`CrystalNexusShaders.cs`): one vertex stage + one fragment
+  stage (four variant branches + shared utilities: voronoi crackle, fbm noise,
+  spectral palette, shockwave, vignette + 1/255 temporal dither — the Aurora
+  baseline). Particles render as soft round glints (not blocky cells); the
+  lattice carries prismatic iridescent facet edges.
+- **Integration:** `CRYSTAL NEXUS` appended as the 6th mode (index 5,
+  `Strings.VisModes`) so every previously persisted `VisMode` keeps its
+  meaning; registry order == `VisModes` order (test-asserted). Added
+  `Settings.IsPresetMode`; the keyboard (`[` / `]` / `R`) and deck (AUTO
+  toggle, vis-bar arrows, name ticker) preset gating now covers both preset
+  modes. Variant selection persists through the existing `VisPreset` /
+  `VisAuto` — the MilkDrop host wiring is family-agnostic and was reused
+  unchanged (no new persistence schema, no host changes beyond the gating).
+
+**Verification (2026-12-26):**
+- Build: 0 errors / 0 warnings (pinned SDK 10.0.405). Suite: **125/125**
+  (Core 115 = 99 baseline + 16 new; Audio 10).
+- Unit tests (`CrystalNexusTest` +15, `PlaylistStoreTest` +1): variant pool
+  (signature first, 4 distinct shader modes, wrap both directions, large-delta
+  wrap, absolute-select wrap, deterministic random, `PushState` idempotence,
+  rotation fires only at the 30 s interval and only when enabled, manual change
+  resets the clock), audio mapping (mid-band average, downsample averaging +
+  edge targets), `IsPresetMode` coverage.
+- **Full-frame evidence (hard acceptance §10.2):** `probes/CrystalNexusProbe`
+  (headless harness on the real D3D11/GpuBackend/Analyzer path, fed by a
+  synthetic 120-BPM musical tap) renders all four variants at 960×540, 200
+  frames each. Measured per-variant coverage: bounding box 1.000 × 1.000,
+  4×4 grid lit 1.000, lit fraction 0.99–1.00, all four edge margins lit —
+  content spans the whole frame (no corner clipping; contrast the WGL FB0
+  defect's ~1/16 corner). Audio-reactive envelopes over the track: bass
+  0.33–0.80, level 0.04–0.55, treble 0.08–0.31, mid 0.22–0.49, **19 beats**
+  detected. Re-Init safety verified (shutdown + re-initialize).
+- Visual QC (captured frames, `docs/screenshots/m3/crystal-nexus-*.png`): all
+  four variants distinct and on-target — signature (faceted nodes + refractive
+  filaments + prismatic flares + dominant core), nexus energy (white-hot core +
+  starburst filaments + node mesh), crystal lattice (faceted crystals +
+  silvery prismatic edges + amber inner glow), deep flow (warm ribbon spine +
+  cool tendrils + plankton dust).
+- Live app smoke (unattended, owner state): launched with persisted
+  `VisMode=5` → `Main entry → framework initialized → MainWindow assigned →
+  GPU backend ready (D3D11 warm-up)`, stable (~176 MB, Console session 1),
+  **zero Crystal Nexus / GPU errors or fault-latch**; graceful kill; owner
+  state files restored byte-identical (SHA256-verified: settings `f11cc442…`,
+  playlist `84df88ed…`); no process left.
+- Regression: AURORA shares `GpuBackend` unchanged; MILKDROP untouched (label
+  fix `[^1]` → `[VisModeMilkDrop]`, same string); WP D option (d) FB0 detection
+  + Iris latch unchanged (the diag history confirms the latch still fires for
+  MILKDROP on this machine).
+
+**Deviations / limitations:**
+- Desktop interactive input is unavailable (unattended single-query mode) —
+  the probe harness + captured frames + diag log are the documented substitute
+  (WP D precedent). The live run verified launch / integration / persistence,
+  not click-through.
+- The owner's visual/judgement acceptance is the final gate — technical
+  evidence is delivered; he approves the look in motion.
+- `probes/CrystalNexusProbe` builds on demand (not part of `RetroAmp.sln`),
+  following the `probes/AudioProbe` pattern.
+- Concept frames archived downscaled (900×508) to keep the repo light.

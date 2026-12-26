@@ -377,7 +377,22 @@ Owner mission: M2.1 playback corrections + M3 visualization renaissance. Details
   probe latches with measured diag, playback + AURORA/SPEKTRUM unaffected, graceful
   close, owner state byte-identical. Compatible-driver full-frame path implemented but
   untestable on this machine (unit tests + code review; owner acceptance is the gate).
-- Next: owner review/acceptance of WP D + option (d); research track (@researcher,
-  separate task) may propose a better route later; WP E/F (RetroAmp Originals — Crystal Nexus highest
-  creative priority, architecture exists via WP B).
+- WP F (Crystal Nexus — flagship original visualization) — VERIFIED, 2026-12-26
+  (task `t_fd7aa7f2`): RetroAmp's flagship original — one D3D11/Veldrid engine with four
+  built-in variant looks (signature «crystalline nexus» A+B hybrid default + «nexus
+  energy» + «crystal lattice» + «deep flow»), full-frame on SPARX via the proven D3D11
+  path (bypasses the WGL/FB0 defect that blocks MilkDrop). `CrystalNexusVisual` =
+  `IGpuVisualization` + `IPresetVisualization` on the shared `GpuBackend`, reusing the
+  MilkDrop preset wiring/persistence (`[`/`]`/`R`/AUTO + persisted `VisPreset`/`VisAuto`);
+  pure variant pool + audio mapping in `RetroAmp.Core/CrystalNexus`; driven solely from
+  the shared Analyzer. CRYSTAL NEXUS appended as the 6th mode (index 5). Suite 125/125
+  (+16); `probes/CrystalNexusProbe`: all four variants full-frame at 960×540 (bbox
+  1.000×1.000, grid 1.000, edges lit), audio-reactive (19 beats); live smoke: VisMode=5
+  → GPU backend ready, zero errors/latch, owner state byte-identical. AURORA/MILKDROP/
+  (d)-latch unchanged. Owner visual acceptance is the final gate. Full record:
+  `docs/M3_EXECUTION.md` §WP F.
+- Next: owner visual acceptance of WP F (Crystal Nexus) — the «is it the coolest?» gate
+  is his; WP E (RetroAmp Originals rendering architecture) + the WP G originals per the
+  mission plan. The Heritage track (MilkDrop/projectM) is PARKED per owner decision
+  2026-12-26 — WP D + option (d) stay verified, no further work.
 
