@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <AssemblyName>RetroAmp</AssemblyName>
+    <RootNamespace>RetroAmp.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\retroamp.ico</ApplicationIcon>
+    <!-- GPU readback blits map the writeable bitmap buffer into a Span (Visualization). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Embedded window/taskbar icon (loaded by MainWindow.LoadWindowIcon); the .ico above is the exe icon. -->
+    <EmbeddedResource Include="Assets\retroamp.png" LogicalName="retroamp.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="NAudio" Version="$(NaudioVersion)" />
+    <!-- M3 WP B: Veldrid (thin GPU HAL; D3D11 backend) for RetroAmp Originals visualizations. -->
+    <PackageReference Include="Veldrid" Version="$(VeldridVersion)" />
+    <!-- Explicit pin: overrides Veldrid's transitive Newtonsoft.Json 9.0.1 (vulnerable). -->
+    <PackageReference Include="Newtonsoft.Json" Version="$(NewtonsoftVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RetroAmp.Core\RetroAmp.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Test access to the internal audio pipeline (TrackChain seek/discard logic). -->
+    <InternalsVisibleTo Include="RetroAmp.Audio.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- WP D: vendored native ARM64 dependencies (libprojectM/GLEW/libc++) land next to the
+         exe in both build and publish output. See native/README.md for provenance + licenses. -->
+    <Content Include="..\..\native\win-arm64\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- WP D: bundled RetroAmp MilkDrop presets (owner works; see Assets/milkdrop/NOTICE.txt). -->
+    <Content Include="Assets\milkdrop\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

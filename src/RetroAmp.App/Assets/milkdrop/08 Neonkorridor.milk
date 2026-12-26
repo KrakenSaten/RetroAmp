@@ -1,0 +1,154 @@
+[preset00]
+fRating=3
+fGammaAdj=1.5
+fDecay=0.955
+fVideoEchoZoom=1
+fVideoEchoAlpha=0
+nVideoEchoOrientation=0
+nWaveMode=0
+bAdditiveWaves=1
+bWaveDots=0
+bWaveThick=1
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=1
+bTexWrap=1
+bDarkenCenter=1
+bRedBlueStereo=0
+bBrighten=0
+bDarken=0
+bSolarize=0
+bInvert=0
+fWaveAlpha=0
+fWaveScale=1
+fWaveSmoothing=0.6
+fWaveParam=0
+fModWaveAlphaStart=0.75
+fModWaveAlphaEnd=0.95
+fWarpAnimSpeed=1
+fWarpScale=1
+fZoomExponent=1.6
+fShader=0
+zoom=1.07
+rot=0
+cx=0.5
+cy=0.5
+dx=0
+dy=0
+warp=0
+sx=1
+sy=1
+wave_r=1
+wave_g=1
+wave_b=1
+wave_x=0.5
+wave_y=0.5
+ob_size=0
+ob_r=0
+ob_g=0
+ob_b=0
+ob_a=0
+ib_size=0
+ib_r=0
+ib_g=0
+ib_b=0
+ib_a=0
+nMotionVectorsX=0
+nMotionVectorsY=0
+mv_dx=0
+mv_dy=0
+mv_l=0
+mv_r=1
+mv_g=1
+mv_b=1
+mv_a=0
+shapecode_0_enabled=1
+shapecode_0_sides=4
+shapecode_0_additive=0
+shapecode_0_thickOutline=1
+shapecode_0_textured=0
+shapecode_0_num_inst=1
+shapecode_0_x=0.5
+shapecode_0_y=0.5
+shapecode_0_rad=0.14
+shapecode_0_ang=0
+shapecode_0_tex_ang=0
+shapecode_0_tex_zoom=1
+shapecode_0_r=1
+shapecode_0_g=1
+shapecode_0_b=1
+shapecode_0_a=0
+shapecode_0_r2=1
+shapecode_0_g2=1
+shapecode_0_b2=1
+shapecode_0_a2=0
+shapecode_0_border_r=1
+shapecode_0_border_g=1
+shapecode_0_border_b=1
+shapecode_0_border_a=1
+shape_0_per_frame1=ang = 1*time*0.35 + 0;
+shape_0_per_frame2=rad = 0.10 + 0.10*bass_att + 0.03*sin(time*0.9 + 0);
+shape_0_per_frame3=border_r = 0.5 + 0.5*sin(time*0.61 + 0);
+shape_0_per_frame4=border_g = 0.5 + 0.5*sin(time*0.47 + 2.1 + 0);
+shape_0_per_frame5=border_b = 0.5 + 0.5*sin(time*0.39 + 4.2 + 0);
+shapecode_1_enabled=1
+shapecode_1_sides=4
+shapecode_1_additive=0
+shapecode_1_thickOutline=1
+shapecode_1_textured=0
+shapecode_1_num_inst=1
+shapecode_1_x=0.5
+shapecode_1_y=0.5
+shapecode_1_rad=0.14
+shapecode_1_ang=0
+shapecode_1_tex_ang=0
+shapecode_1_tex_zoom=1
+shapecode_1_r=1
+shapecode_1_g=1
+shapecode_1_b=1
+shapecode_1_a=0
+shapecode_1_r2=1
+shapecode_1_g2=1
+shapecode_1_b2=1
+shapecode_1_a2=0
+shapecode_1_border_r=1
+shapecode_1_border_g=1
+shapecode_1_border_b=1
+shapecode_1_border_a=1
+shape_1_per_frame1=ang = -1*time*0.35 + 1.6;
+shape_1_per_frame2=rad = 0.10 + 0.10*bass_att + 0.03*sin(time*0.9 + 1.6);
+shape_1_per_frame3=border_r = 0.5 + 0.5*sin(time*0.61 + 1.6);
+shape_1_per_frame4=border_g = 0.5 + 0.5*sin(time*0.47 + 2.1 + 1.6);
+shape_1_per_frame5=border_b = 0.5 + 0.5*sin(time*0.39 + 4.2 + 1.6);
+shapecode_2_enabled=1
+shapecode_2_sides=3
+shapecode_2_additive=0
+shapecode_2_thickOutline=1
+shapecode_2_textured=0
+shapecode_2_num_inst=1
+shapecode_2_x=0.5
+shapecode_2_y=0.5
+shapecode_2_rad=0.05
+shapecode_2_ang=0
+shapecode_2_tex_ang=0
+shapecode_2_tex_zoom=1
+shapecode_2_r=1
+shapecode_2_g=1
+shapecode_2_b=1
+shapecode_2_a=0
+shapecode_2_r2=1
+shapecode_2_g2=1
+shapecode_2_b2=1
+shapecode_2_a2=0
+shapecode_2_border_r=1
+shapecode_2_border_g=1
+shapecode_2_border_b=1
+shapecode_2_border_a=0.9
+shape_2_per_frame1=ang = time*0.9;
+shape_2_per_frame2=rad = 0.03 + 0.05*treb_att;
+shape_2_per_frame3=border_r = 1; border_g = 1; border_b = 1;
+per_frame_1=q1 = bass_att;
+per_frame_2=zoom = 1.05 + 0.05*bass_att;
+per_frame_3=rot = 0.012*sin(time*0.23);
+per_frame_4=cx = 0.5 + 0.06*sin(time*0.11);
+per_frame_5=cy = 0.5 + 0.06*cos(time*0.14);
+per_pixel_1=rot = rot + 0.02*sin(rad*8 - time*0.7);

@@ -1,0 +1,101 @@
+[preset00]
+fRating=3
+fGammaAdj=1.45
+fDecay=0.982
+fVideoEchoZoom=1.6
+fVideoEchoAlpha=0.2
+nVideoEchoOrientation=1
+nWaveMode=0
+bAdditiveWaves=1
+bWaveDots=0
+bWaveThick=1
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=1
+bTexWrap=1
+bDarkenCenter=0
+bRedBlueStereo=0
+bBrighten=0
+bDarken=0
+bSolarize=0
+bInvert=0
+fWaveAlpha=0
+fWaveScale=1
+fWaveSmoothing=0.6
+fWaveParam=0
+fModWaveAlphaStart=0.75
+fModWaveAlphaEnd=0.95
+fWarpAnimSpeed=0.6
+fWarpScale=2.2
+fZoomExponent=1
+fShader=0
+zoom=1
+rot=0
+cx=0.5
+cy=0.5
+dx=0
+dy=0
+warp=0.3
+sx=1
+sy=1.012
+wave_r=1
+wave_g=1
+wave_b=1
+wave_x=0.5
+wave_y=0.5
+ob_size=0
+ob_r=0
+ob_g=0
+ob_b=0
+ob_a=0
+ib_size=0
+ib_r=0
+ib_g=0
+ib_b=0
+ib_a=0
+nMotionVectorsX=0
+nMotionVectorsY=0
+mv_dx=0
+mv_dy=0
+mv_l=0
+mv_r=1
+mv_g=1
+mv_b=1
+mv_a=0
+wavecode_0_enabled=1
+wavecode_0_samples=512
+wavecode_0_sep=0
+wavecode_0_bSpectrum=0
+wavecode_0_bUseDots=0
+wavecode_0_bDrawThick=1
+wavecode_0_bAdditive=1
+wavecode_0_scaling=1.4
+wavecode_0_smoothing=0.8
+wavecode_0_r=1
+wavecode_0_g=1
+wavecode_0_b=1
+wavecode_0_a=1
+wave_0_per_point1=x = sample;
+wave_0_per_point2=y = 0.66 + value1*0.22 + 0.07*sin(sample*9 + time*0.6);
+wave_0_per_point3=r = 0.10 + 0.30*sin(sample*3.1 + time*0.23)*sin(sample*3.1 + time*0.23);
+wave_0_per_point4=g = 1;
+wave_0_per_point5=b = 0.30 + 0.40*sin(sample*4.7 + time*0.31);
+wave_0_per_point6=a = 1;
+wavecode_1_enabled=1
+wavecode_1_samples=512
+wavecode_1_sep=0
+wavecode_1_bSpectrum=0
+wavecode_1_bUseDots=0
+wavecode_1_bDrawThick=1
+wavecode_1_bAdditive=1
+wavecode_1_scaling=1.2
+wavecode_1_smoothing=0.8
+wavecode_1_r=1
+wavecode_1_g=1
+wavecode_1_b=1
+wavecode_1_a=1
+wave_1_per_point1=x = sample;
+wave_1_per_point2=y = 0.86 + value2*0.16 + 0.04*sin(sample*13 - time*0.5);
+wave_1_per_point3=r = 0.65; g = 0.25 + 0.35*sample; b = 1; a = 0.9;
+per_frame_1=q1 = bass_att;
+per_frame_2=dy = -0.006 - 0.004*q1;
+per_pixel_1=dx = 0.008*sin(y*9 + time*0.7) + 0.004*sin(y*23 - time*1.3);
