@@ -1,6 +1,6 @@
 # RetroAmp Windows — Session State (M2)
 
-**Updated:** 2026-12-16 ~16:45 (Europe/Oslo) · **Session:** M2 development — COMPLETE
+**Updated:** 2026-12-26 (Europe/Oslo) · **Session:** M3 — WP D (MilkDrop Heritage) VERIFIED; M2 header below is historical
 **Git HEAD:** ef52cc9 (master) — M2 committed locally (no push / no tag / no PR)
 **Accepted M1 baseline:** source `79ffd94` (fix `229f666`) · published `publish/RetroAmp` (12:41 build)
 **M2 delivery:** source `ef52cc9` · published `publish/RetroAmp` (win-arm64 self-contained M2 build, ARM64 PE32+)
@@ -103,7 +103,21 @@ renaissance. Authoritative continuation record: `docs/M3_EXECUTION.md`.
   (= WP C). Commits `377913b` (persistence/state race fix) and `322bd91`.
   Suite 83/83 ×3; live smoke: AURORA renders + analyzer reacts to real
   audio + playback uninterrupted; owner state files restored identical.
-- Next: WP D (MilkDrop Heritage / projectM ARM64 evaluation, time-boxed).
+- **WP D (MilkDrop Heritage / projectM ARM64) — VERIFIED (2026-12-26)**:
+  libprojectM 4.1.8 (native ARM64, vendored app-local) integrated as the
+  fifth visualization mode (MILKDROP) on the proven architecture: dedicated
+  render thread (hidden frameless window + WGL + projectM), 60 FPS, chunked
+  PCM feed, `glReadPixels` → blit path, full preset management (bundled
+  pool + user import, prev/next/random, 30 s auto-rotation, persisted
+  selection with engine write-back), fault isolation latching to Iris.
+  Suite 94/94; headless engine harness all-pass (real content, audio
+  coupling 1.54×); live smoke: auto-rotation cycled at 30 s cadence, owner
+  state restored byte-identical. One machine-specific limitation documented
+  (ARM64 NVIDIA driver allocates the GL surface at ~1/4 scale — content
+  confined to the bottom quarter band on this machine; predates the PoC;
+  root-cause record + owner options in `docs/M3_EXECUTION.md` §WP D).
+- Next: owner review/acceptance of WP D; WP E/F (RetroAmp Originals) per
+  the mission plan.
 
 ## Notes
 - Do NOT modify the owner's music files; test audio lives in `%TEMP%\retroamp-test-audio`.

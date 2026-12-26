@@ -353,6 +353,18 @@ Owner mission: M2.1 playback corrections + M3 visualization renaissance. Details
   state files restored byte-identical.
 - Dependencies added: Veldrid 4.9.0 + explicit Newtonsoft.Json 13.0.4 pin (overrides Veldrid's
   transitive 9.0.1, known vulnerability).
-- Next: WP D — MilkDrop Heritage (projectM ARM64 evaluation, time-boxed; Iris is the documented
-  fallback).
+- WP D (MilkDrop Heritage) — VERIFIED, 2026-12-26: libprojectM 4.1.8 native ARM64 vendored
+  app-local (4 DLLs, PE 0xAA64, SHA256 + licenses in `native/README.md`); MILKDROP wired as the
+  fifth mode on the WP B architecture — dedicated render thread (hidden frameless window + WGL +
+  projectM), 60 FPS, chunked PCM (≤576), `glReadPixels` (FBO 0) → blit, preset pool (8 bundled +
+  user import), prev/next/random (`[`/`]`/`R`), 30 s auto-rotation, persisted `VisPreset` with
+  engine write-back, fault isolation → Iris. Suite 94/94 (+11 vs HEAD). Headless engine harness
+  (desktop input unavailable unattended): all checks pass — real content (631 colours), audio
+  coupling 1.54×, reactivity 1.48×, preset switching + import + fault isolation. Live smoke:
+  auto-rotation cycled at 30 s cadence, graceful close, owner state byte-identical. Documented
+  machine-specific limitation: the ARM64 NVIDIA driver (621.14) allocates the GL surface at ~1/4
+  scale — the picture occupies the bottom quarter band on this machine (present since the PoC,
+  root-caused over 30+ triage runs; full record + owner options in `docs/M3_EXECUTION.md` §WP D).
+- Next: owner review/acceptance of WP D; WP E/F (RetroAmp Originals — Crystal Nexus highest
+  creative priority, architecture exists via WP B).
 

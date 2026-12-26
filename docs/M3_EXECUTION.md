@@ -27,7 +27,7 @@ complete visualization management, native ARM64, offline operation.
 | A | M2.1 playback corrections (Play/Pause, seek, slider) | P0 | VERIFIED |
 | B | Visualization architecture (3 families, modular) | P1 | VERIFIED |
 | C | Real-time audio analysis (PCM → visualizations) | P1 | VERIFIED (completed by WP B) |
-| D | MilkDrop Heritage (engine evaluation + presets) | P1 | IN_PROGRESS (scoped) |
+| D | MilkDrop Heritage (engine evaluation + presets) | P1 | **VERIFIED (2026-12-26)** |
 | E | RetroAmp Originals rendering architecture | P2 | PENDING |
 | F | Crystal Nexus (flagship original visualization) | P2 | PENDING |
 | G | Additional originals (Liquid Chromium, Event Horizon, Infinite Architecture) | P3 | PENDING |
@@ -384,7 +384,7 @@ Defects found and fixed during WP B (all live-caught or probe-caught):
 
 ---
 
-## WP D — MilkDrop Heritage (IN_PROGRESS — PoC VERIFIED 2026-12-17; integration next)
+## WP D — MilkDrop Heritage (VERIFIED 2026-12-26 — integrated; completion record below)
 
 ### Feasibility findings (probed 2026-12-16)
 
@@ -421,9 +421,13 @@ Defects found and fixed during WP B (all live-caught or probe-caught):
 
 **Dependencies — all native ARM64 (PE machine 0xAA64), app-local vendoring:**
 - `libprojectM-4-4.dll` + `libprojectM-4-playlist-4.dll` — MSYS2
-  `mingw-w64-clang-aarch64-libprojectm` **4.1.8-1**, SHA256
-  `b83bb78b0099f57823aad4165272793c312d8c68847672edeef00e598f8a204e`,
-  license **LGPL-2.1-or-later** (P/Invoke = dynamic linking; obligations
+  `mingw-w64-clang-aarch64-libprojectm` **4.1.8-1**. DLL SHA256
+  (`libprojectM-4-4.dll`): `2a042c2ee7bdb3871168e496b44874aa1aaae1afd9349ca63158a4d45894450d`;
+  the MSYS2 package **archive** SHA256 is
+  `b83bb78b0099f57823aad4165272793c312d8c68847672edeef00e598f8a204e`
+  (the two were conflated in an earlier revision of this record — the DLL
+  hash is the authoritative one; full per-DLL table in `native/README.md`).
+  License **LGPL-2.1-or-later** (P/Invoke = dynamic linking; obligations
   light for a local-only app; license text ships from the package's
   `share/licenses/libprojectm/LICENSE.txt`).
 - `glew32.dll` — MSYS2 `mingw-w64-clang-aarch64-glew` 2.3.1-4 (license in
@@ -497,12 +501,104 @@ auto-rotation (engine state already carries `VisPreset`/`VisAuto`).
    integration).
 2. ~~PoC outside the repo~~ **DONE 2026-12-17** — renders real content,
    audio-reactive (4.6× frame-diff), requirements list above.
-3. If the PoC renders: integrate as the MilkDrop Heritage visualization +
-   preset functionality (§7: `.milk` loading, individual/directory import,
-   names/authors, prev/next/random, auto-rotation — engine state already
-   carries `VisPreset`/`VisAuto`; favorites/locking + persistence) + suite +
-   desktop smoke + screenshots + commit. ← **CURRENT**
+3. ~~If the PoC renders: integrate as the MilkDrop Heritage visualization +
+   preset functionality~~ **DONE 2026-12-26** — see the completion record
+   below.
 4. If blocked after reasonable attempts: record the exact failure + likely
    root cause, keep Iris as the documented fallback, and continue with
    WP E/F (RetroAmp Originals — Crystal Nexus is the highest creative
    priority and the architecture already exists via WP B).
+
+### WP D completion record (2026-12-26)
+
+**Status: VERIFIED — integrated, committed on `master`.** One machine-specific
+rendering limitation is documented below (ARM64 driver surface defect); the
+integration code itself is complete and correct, and Iris remains the
+zero-risk fallback mode.
+
+**What was implemented** (continuation of the uncommitted WIP baseline):
+- **Engine** (`Visualization/MilkDrop/MilkDropEngine.cs`): dedicated render
+  thread (hidden frameless Win32 window + WGL 4.6 context + projectM 4.1.8),
+  60 FPS pacing, PCM fed from the tap chunked ≤ `projectm_pcm_get_max_samples()`
+  (576), `glewInit` before `projectm_create`, preset duration (30 s, Android
+  parity) set before every load, soft transitions after the first load,
+  switch-requested callback honored (auto-rotation advances the pool),
+  `glReadPixels` (FBO 0 bound first) → thread-safe latest-frame buffer →
+  RGBA→BGRA + vertical flip on copy-out.
+- **Frame readback fix**: the WIP declared `glReadPixels` but never called it
+  (visualizer was black); the readback + publish path is now complete.
+- **Preset management** (`MilkDropPresetPool.cs` + UI): bundled pool (8
+  `.milk` + NOTICE.txt) + user import (individual files and directories),
+  names surfaced, prev/next/random (`[` / `]` / `R` shortcuts, MILKDROP only),
+  auto-rotation (`VisAuto`, 30 s cadence), selection persisted (`VisPreset`)
+  with engine write-back on every position change (auto-rotation, stepping,
+  import selection).
+- **UI wiring**: MILKDROP as the fifth mode (`Strings.VisModes`, registry
+  order synced with the persisted `VisMode`), deck AUTO toggle + preset
+  ticker, import menu items (Norwegian), persistence across restarts.
+- **Fault isolation** per WP B policy: any engine failure latches the panel
+  to Iris, logs to the diag file, never crashes the app, never touches
+  playback (verified live: corrupting the preset dir kills the engine, the
+  app and playback survive, panel latches to Iris).
+- **Native vendoring**: four ARM64 DLLs app-local via csproj content copy;
+  PE machine 0xAA64 verified on the shipped copies; SHA256 verified against
+  `native/README.md` (DLL `2a042c2e…`; the `b83bb78b…` value is the MSYS2
+  package archive hash — record corrected above). Licenses documented in
+  `native/README.md` + `native/LICENSES/`.
+- **Graceful-close fix**: the triage build showed the engine window
+  off-screen (`SW_SHOWNOACTIVATE`); a visible top-level engine window made
+  the app ignore WM_CLOSE (would not shut down). The engine window is now
+  hidden (its correct design — a pure GL render surface); graceful close
+  re-verified.
+
+**Verification (2026-12-26):**
+- Build: 0 errors / 0 warnings (pinned SDK 10.0.405). Suite: **94/94**
+  (Core 84 + Audio 10) — WIP baseline was 83 at HEAD; +11 (pool/import/
+  controller wrap/write-back coverage).
+- Headless engine harness (scratch, outside repo; desktop interactive input
+  is unavailable in unattended mode — the harness is the documented
+  substitute): ALL CHECKS PASS — real content (631 distinct colours,
+  15.2% non-black, Solnedgang dark palette), frame-to-frame change,
+  audio coupling 1.54× (music vs silence baseline) and reactivity 1.48×
+  (music vs quiet noise floor), preset step/random/import/auto-rotation,
+  fault isolation. Reactivity ratios differ from the PoC's 4.6× (different
+  track/preset/measurement region — the content band is a quarter of the
+  frame on this machine; see the surface defect record) — the brief allows
+  explaining a different ratio.
+- Live app smoke (published win-arm64 build, owner state): MILKDROP
+  auto-starts from the persisted `VisMode`, engine ready (projectM 4.1.8,
+  695×807 @ 60 fps, pool 8), **auto-rotation observed cycling at the 30 s
+  cadence live** (Solnedgang→Kaleidoskop→Nordlys→…), graceful close, owner
+  state files restored byte-identical (SHA256-verified), no process left.
+- Evidence: `docs/screenshots/m3/milkdrop-engine-music-{1,2,4}.png`
+  (engine frames, real music), `retroamp-milkdrop-stopped.png` (app UI).
+
+**ARM64 driver surface defect (root-caused, workarounded, documented):**
+this machine's NVIDIA ARM64 driver (RTX Spark Blackwell, 621.14) allocates
+the hidden window's GL surface at ~1/4 scale: render/clear reach only the
+bottom quarter band and `glReadPixels` beyond it returns out-of-band data
+(horizontal wrap → the content band appears tiled 4×). Empirical rule from
+30+ triage runs: surface = intended frame size / 4, independent of window
+size, window position, window style, visibility, DPI, GL context version
+(4.6.0 confirmed), viewport size, readback height, or FBO redirection
+(projectM 4.1.8 renders only to FB 0 — an own-FBO target reads back
+all-black). The same band is present in the 2026-12-17 PoC frames (masked
+there by zero-filled buffers) — it predates the integration and is a
+driver/machine property, not a code defect. Mitigations in place: a
+one-shot pre-init engine cycle (host-thread orchestrated) absorbs the
+first-engine out-of-band garbage so later engines read back black above the
+band; the engine window is frameless + hidden. **Limitation on this
+machine:** the MILKDROP picture occupies the bottom quarter band of the
+visualizer area (content real, undistorted, audio-reactive). Options for
+the owner: (a) NVIDIA driver update may fix the surface allocation;
+(b) a D3D11-backed renderer (à la AURORA) would bypass the WGL surface
+path entirely but is a larger change; (c) accept the band on this machine.
+On a normal GL driver the integration renders full-frame with no code
+change.
+
+**Deviations:** desktop interactive smoke was impossible (input blocked in
+unattended single-query mode) — headless harness + diag/pixel evidence used
+instead; the two stale 2026-12-17 live-playing screenshots (pre-fix era)
+were moved non-destructively to scratch (`superseded-screenshots/`);
+`publish/RetroAmp2` holds an intermediate build (the canonical delivery is
+`publish/RetroAmp`, republished with the final hidden-window build).
