@@ -15,6 +15,11 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        // Technical output (metrics table + JSON report) must be culture-invariant: the host
+        // locale (nb-NO, Europe/Oslo) would otherwise render decimal commas and produce
+        // invalid JSON. Rendering is unaffected.
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+
         string outDir = args.Length > 0 ? args[0]
             : Path.Combine(Path.GetTempPath(), "retroamp-crystalnexus-probe");
         Directory.CreateDirectory(outDir);
