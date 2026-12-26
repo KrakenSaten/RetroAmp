@@ -57,6 +57,8 @@ public static class Strings
     public const string CtxAddFilesKey = "L";
     public const string CtxAddFolder = "Legg til mappe…";
     public const string CtxAddFolderKey = "Shift+L";
+    public const string CtxImportPreset = "Importer MilkDrop-preset…";
+    public const string CtxImportPresetFolder = "Importer mappe med presets…";
     public const string CtxClear = "Tøm spillelisten";
     public static string InfoTracks(int count, string time, string plus) => $"{count} SPOR  {time}{plus}";
     public static string InfoTracksShort(int count) => $"{count} SPOR";
@@ -68,10 +70,11 @@ public static class Strings
 
     /// <summary>
     /// Visualisation modes. Indices are persisted (VisMode) and must match VisualizationRegistry
-    /// order. The Windows build has no MilkDrop/projectM yet (WP D evaluates the engine);
-    /// index 3 is RetroAmp's first GPU original.
+    /// order. Index 3 is RetroAmp's first GPU original (Aurora, WP B); index 4 is MilkDrop
+    /// Heritage via the native libprojectM engine (WP D — appended last, see
+    /// <see cref="Settings.VisModeMilkDrop"/>).
     /// </summary>
-    public static readonly string[] VisModes = { "SPEKTRUM", "OSCILLOSKOP", "IRIS", "AURORA" };
+    public static readonly string[] VisModes = { "SPEKTRUM", "OSCILLOSKOP", "IRIS", "AURORA", "MILKDROP" };
     public const string VisNoSignal = "INGEN SIGNALDATA";
     public const string CdVisMode = "Bytt visualisering";
 

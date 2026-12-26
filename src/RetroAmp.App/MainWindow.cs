@@ -59,6 +59,16 @@ public class MainWindow : Window
             Diag.Log("OpenFolder requested (button/key)");
             _ = OpenFolderAsync();
         };
+        _deck.ImportPresetFiles = () =>
+        {
+            Diag.Log("ImportPresetFiles requested (menu)");
+            _ = ImportPresetFilesAsync();
+        };
+        _deck.ImportPresetFolder = () =>
+        {
+            Diag.Log("ImportPresetFolder requested (menu)");
+            _ = ImportPresetFolderAsync();
+        };
         _deck.TitleChanged += title =>
             Title = string.IsNullOrEmpty(title) ? "RetroAmp" : $"{title} - RetroAmp";
         Content = _deck;
@@ -301,6 +311,94 @@ public class MainWindow : Window
     }
 
     /// <summary>
+    /// WP D: import individual MilkDrop presets (*.milk) into the user preset directory, rescan
+    /// the pool and select the last imported preset. Source files are never modified.
+    /// </summary>
+    private async System.Threading.Tasks.Task ImportPresetFilesAsync()
+    {
+        try
+        {
+            var milkFilter = new FilePickerFileType("MilkDrop-presets") { Patterns = new[] { "*.milk" } };
+            var allFilter = new FilePickerFileType("Alle filer") { Patterns = new[] { "*" } };
+            var result = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = StringsDlg.ImportPresets,
+                AllowMultiple = true,
+                FileTypeFilter = new[] { milkFilter, allFilter },
+            });
+            var paths = result
+                .Select(item => MediaLibrary.ProjectStoragePath(item.Path))
+                .Where(p => !string.IsNullOrEmpty(p))
+                .Cast<string>()
+                .ToList();
+            Diag.Log($"ImportPresets: {paths.Count} selected: {string.Join("; ", paths)}");
+            int? lastIndex = null;
+            int imported = 0;
+            foreach (var path in paths)
+            {
+                var importedPreset = MilkDropPresetPool.ImportFile(
+                    path, MilkDropPresetPool.BundledDirectory, MilkDropPresetPool.UserPresetDirectory);
+                if (importedPreset == null)
+                {
+                    Diag.Log($"ImportPresets: rejected {path}");
+                    continue;
+                }
+                imported++;
+                if (importedPreset.Value.Index is int idx) lastIndex = idx;
+            }
+            if (imported == 0) return;
+            Diag.Log($"ImportPresets: {imported} imported");
+            ApplyPresetImport(lastIndex);
+        }
+        catch (Exception ex)
+        {
+            Diag.Log("ImportPresets failed: " + ex);
+        }
+    }
+
+    /// <summary>
+    /// WP D: import a whole folder of MilkDrop presets (*.milk) the same way as individual files.
+    /// </summary>
+    private async System.Threading.Tasks.Task ImportPresetFolderAsync()
+    {
+        try
+        {
+            var result = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = StringsDlg.ImportPresetFolder,
+                AllowMultiple = false,
+            });
+            if (result.Count == 0) return;
+            var localPath = MediaLibrary.ProjectStoragePath(result[0].Path);
+            Diag.Log($"ImportPresetFolder: {localPath}");
+            if (localPath == null) return;
+            var imported = MilkDropPresetPool.ImportDirectory(
+                localPath, MilkDropPresetPool.BundledDirectory, MilkDropPresetPool.UserPresetDirectory);
+            if (imported == null)
+            {
+                Diag.Log("ImportPresetFolder: no *.milk files accepted");
+                return;
+            }
+            Diag.Log($"ImportPresetFolder: {imported.Value.Indices.Count} imported");
+            ApplyPresetImport(imported.Value.Indices.Count > 0 ? imported.Value.Indices[0] : null);
+        }
+        catch (Exception ex)
+        {
+            Diag.Log("ImportPresetFolder failed: " + ex);
+        }
+    }
+
+    /// <summary>
+    /// Makes a freshly imported preset live: rescans the engine's pool, selects the imported
+    /// index and persists it. Works whether or not MILKDROP is the active mode.
+    /// </summary>
+    private void ApplyPresetImport(int? selectIndex)
+    {
+        _deck.RefreshMilkDropPresets(selectIndex);
+        if (selectIndex is int i) _engine.SetVisPreset(i);
+    }
+
+    /// <summary>
     /// Loads the embedded app icon once (shared by the window and tray icons). Falls back to no
     /// icon (the exe's ApplicationIcon still applies in Explorer) if the resource is missing.
     /// </summary>
@@ -383,4 +481,6 @@ internal static class StringsDlg
 {
     public const string AddFiles = "Legg til lydfiler";
     public const string AddFolder = "Velg mappe med musikk";
+    public const string ImportPresets = "Importer MilkDrop-presets";
+    public const string ImportPresetFolder = "Velg mappe med MilkDrop-presets";
 }

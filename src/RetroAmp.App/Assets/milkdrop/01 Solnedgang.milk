@@ -1,0 +1,113 @@
+[preset00]
+fRating=3
+fGammaAdj=1.2
+fDecay=0.94
+fVideoEchoZoom=1
+fVideoEchoAlpha=0
+nVideoEchoOrientation=0
+nWaveMode=0
+bAdditiveWaves=1
+bWaveDots=0
+bWaveThick=1
+bModWaveAlphaByVolume=0
+bMaximizeWaveColor=1
+bTexWrap=1
+bDarkenCenter=0
+bRedBlueStereo=0
+bBrighten=0
+bDarken=0
+bSolarize=0
+bInvert=0
+fWaveAlpha=0
+fWaveScale=1
+fWaveSmoothing=0.6
+fWaveParam=0
+fModWaveAlphaStart=0.75
+fModWaveAlphaEnd=0.95
+fWarpAnimSpeed=1
+fWarpScale=1.6
+fZoomExponent=1
+fShader=0
+zoom=1.035
+rot=0
+cx=0.5
+cy=0.5
+dx=0
+dy=0
+warp=0.2
+sx=1
+sy=1
+wave_r=1
+wave_g=1
+wave_b=1
+wave_x=0.5
+wave_y=0.5
+ob_size=0
+ob_r=0
+ob_g=0
+ob_b=0
+ob_a=0
+ib_size=0
+ib_r=0
+ib_g=0
+ib_b=0
+ib_a=0
+nMotionVectorsX=0
+nMotionVectorsY=0
+mv_dx=0
+mv_dy=0
+mv_l=0
+mv_r=1
+mv_g=1
+mv_b=1
+mv_a=0
+wavecode_0_enabled=1
+wavecode_0_samples=256
+wavecode_0_sep=0
+wavecode_0_bSpectrum=1
+wavecode_0_bUseDots=0
+wavecode_0_bDrawThick=1
+wavecode_0_bAdditive=0
+wavecode_0_scaling=1
+wavecode_0_smoothing=0.7
+wavecode_0_r=1
+wavecode_0_g=1
+wavecode_0_b=1
+wavecode_0_a=1
+wave_0_per_frame1=t3 = 0.5 + 0.10*sin(time*0.13);
+wave_0_per_frame2=t4 = 0.5 + 0.10*cos(time*0.17);
+wave_0_per_point1=t1 = sample*6.283 + time*0.3;
+wave_0_per_point2=t2 = 0.05 + value1*0.30;
+wave_0_per_point3=x = t3 + t2*cos(t1);
+wave_0_per_point4=y = t4 + t2*sin(t1);
+wave_0_per_point5=r = 1;
+wave_0_per_point6=g = 0.30 + 0.45*sample + 0.2*sin(time*0.31);
+wave_0_per_point7=b = 0.10 + 0.55*(1 - sample)*(0.5 + 0.5*sin(time*0.23));
+wave_0_per_point8=a = 0.85;
+wavecode_1_enabled=1
+wavecode_1_samples=256
+wavecode_1_sep=0
+wavecode_1_bSpectrum=0
+wavecode_1_bUseDots=0
+wavecode_1_bDrawThick=1
+wavecode_1_bAdditive=1
+wavecode_1_scaling=1
+wavecode_1_smoothing=0.6
+wavecode_1_r=1
+wavecode_1_g=1
+wavecode_1_b=1
+wavecode_1_a=1
+wave_1_per_frame1=t3 = 0.5 + 0.10*sin(time*0.13);
+wave_1_per_frame2=t4 = 0.5 + 0.10*cos(time*0.17);
+wave_1_per_point1=t1 = sample*6.283 - time*0.2;
+wave_1_per_point2=t2 = 0.035 + value1*0.06;
+wave_1_per_point3=x = t3 + t2*cos(t1);
+wave_1_per_point4=y = t4 + t2*sin(t1);
+wave_1_per_point5=r = 1; g = 0.85; b = 0.5; a = 0.6;
+per_frame_1=q1 = bass_att;
+per_frame_2=rot = 0.035*sin(time*0.21);
+per_frame_3=zoom = 1.03 + 0.035*bass_att;
+per_frame_4=cx = 0.5 + 0.10*sin(time*0.13);
+per_frame_5=cy = 0.5 + 0.10*cos(time*0.17);
+per_pixel_1=zoom = zoom + 0.045*sin(rad*10 - time*1.6)*q1;
+per_pixel_2=rot = rot + 0.05*sin(ang*3 + time*0.4)*(1 - rad);

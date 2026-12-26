@@ -12,12 +12,17 @@ public sealed class KeyboardShortcuts
     private readonly MainViewModel _vm;
     private readonly Action _openFiles;
     private readonly Action _openFolder;
+    private readonly Action<int> _stepVisPreset;
+    private readonly Action _randomVisPreset;
 
-    public KeyboardShortcuts(MainViewModel vm, Action openFiles, Action openFolder)
+    public KeyboardShortcuts(MainViewModel vm, Action openFiles, Action openFolder,
+        Action<int> stepVisPreset, Action randomVisPreset)
     {
         _vm = vm;
         _openFiles = openFiles;
         _openFolder = openFolder;
+        _stepVisPreset = stepVisPreset;
+        _randomVisPreset = randomVisPreset;
     }
 
     /// <summary>Returns true when the key was handled.</summary>
@@ -91,6 +96,13 @@ public sealed class KeyboardShortcuts
                 return true;
             case Key.Q:
                 _vm.ToggleQueueSelected();
+                return true;
+            case Key.OemOpenBrackets:  // [ — previous MilkDrop preset (WP D; only in MILKDROP mode)
+            case Key.OemCloseBrackets: // ] — next MilkDrop preset
+            case Key.R:                // R — random MilkDrop preset (Windows-only extension)
+                if (_vm.Engine.State.VisMode != Settings.VisModeMilkDrop) return false;
+                if (key == Key.R) _randomVisPreset();
+                else _stepVisPreset(key == Key.OemCloseBrackets ? 1 : -1);
                 return true;
             case Key.Space:
                 if (_vm.Engine.State.PlayState == PlayState.Stopped)

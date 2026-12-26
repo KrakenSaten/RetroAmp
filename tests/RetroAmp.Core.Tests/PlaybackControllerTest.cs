@@ -384,8 +384,8 @@ public class PlaybackControllerTest : IDisposable
     [Fact]
     public void CycleVisModeWrapsThroughAllModes()
     {
-        // M3 WP B: the mode count grew to 4 (RetroAmp Originals joined the classics); cycling
-        // must visit every mode and wrap from the last back to the first.
+        // M3 WP B/D: cycling must visit every mode and wrap from the last back to the first
+        // (the mode count grew with each visualization work package; Strings.VisModes leads).
         int count = Strings.VisModes.Length;
         for (int expected = 1; expected < count; expected++)
         {
@@ -394,5 +394,36 @@ public class PlaybackControllerTest : IDisposable
         }
         _engine.CycleVisMode();
         WaitUntil(() => _engine.State.VisMode == 0);
+    }
+
+    [Fact]
+    public void StepVisPresetWrapsInBothDirections()
+    {
+        // The count-based stepping (WP B API) wraps forward and backward through the options.
+        _engine.StepVisPreset(1, 5);
+        WaitUntil(() => _engine.State.VisPreset == 1);
+        _engine.StepVisPreset(-1, 5);
+        WaitUntil(() => _engine.State.VisPreset == 0);
+        _engine.StepVisPreset(-1, 5);
+        WaitUntil(() => _engine.State.VisPreset == 4);
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task SetVisPresetPersistsAndClamps()
+    {
+        // WP D: the MilkDrop engine mirrors its normalised pool index into the state via
+        // SetVisPreset (PresetAdvanced event → panel); it must persist and clamp at 0.
+        _engine.SetVisPreset(3);
+        WaitUntil(() => _engine.State.VisPreset == 3);
+
+        // SaveSettings is synchronous: a fresh controller over the same store sees the selection.
+        var reloaded = new PlaybackController(new FakeOutput(), new FakeMetadata(), _store);
+        await reloaded.Loaded;
+        Assert.Equal(3, reloaded.State.VisPreset);
+        reloaded.Dispose();
+
+        // Out-of-range indices clamp at 0 (the engine only ever reports valid pool positions).
+        _engine.SetVisPreset(-2);
+        WaitUntil(() => _engine.State.VisPreset == 0);
     }
 }

@@ -37,4 +37,12 @@
     <InternalsVisibleTo Include="RetroAmp.Audio.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- WP D: vendored native ARM64 dependencies (libprojectM/GLEW/libc++) land next to the
+         exe in both build and publish output. See native/README.md for provenance + licenses. -->
+    <Content Include="..\..\native\win-arm64\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- WP D: bundled RetroAmp MilkDrop presets (owner works; see Assets/milkdrop/NOTICE.txt). -->
+    <Content Include="Assets\milkdrop\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

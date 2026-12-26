@@ -120,6 +120,9 @@ public class PlaylistStoreTest : IDisposable
         // The persisted VisMode index space and the display labels must stay in sync —
         // VisualizationRegistry (App layer) is built in the same order.
         Assert.Equal(Strings.VisModes.Length, Settings.VisModeCount);
-        Assert.Equal(4, Settings.VisModeCount); // 3 classics + AURORA (M3 WP B)
+        Assert.Equal(5, Settings.VisModeCount); // 3 classics + AURORA (WP B) + MILKDROP (WP D)
+        // MilkDrop is appended last so every previously persisted VisMode keeps its meaning.
+        Assert.Equal(Settings.VisModeMilkDrop, Strings.VisModes.Length - 1);
+        Assert.Equal("MILKDROP", Strings.VisModes[Settings.VisModeMilkDrop]);
     }
 }

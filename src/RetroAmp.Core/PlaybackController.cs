@@ -269,6 +269,16 @@ public sealed class PlaybackController : IDisposable
         SaveSettings();
     }
 
+    /// <summary>Select a preset by absolute index (clamped at 0). The MilkDrop engine normalises
+    /// the index against its live pool and reports the position it actually loaded via the
+    /// visualization's PresetAdvanced event; the host mirrors that here so engine-driven rotation
+    /// and user imports survive a restart.</summary>
+    public void SetVisPreset(int index)
+    {
+        Update(s => s with { VisPreset = Math.Max(0, index) });
+        SaveSettings();
+    }
+
     public void ToggleVisAuto()
     {
         Update(s => s with { VisAuto = !s.VisAuto });

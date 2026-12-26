@@ -34,6 +34,9 @@ public sealed class VisualizerPanel : Control
     private int _currentMode = -1;
     private WriteableBitmap? _bitmap;
     private bool _gpuFailed;
+    private int _pvLastPreset = int.MinValue; // last pushed preset state (IPresetVisualization)
+    private bool _pvLastAuto;
+    private IPresetVisualization? _pvSubscribed;   // guard: subscribe each preset visual once
 
     public VisualizerPanel()
     {
@@ -63,6 +66,30 @@ public sealed class VisualizerPanel : Control
     {
         Engine = engine;
         _analyzer = new Analyzer(engine.Tap);
+    }
+
+    /// <summary>Engine-driven preset change (render thread): mirror the normalised index into
+    /// the persisted engine state so rotation and imports survive a restart. SetVisPreset is
+    /// thread-safe and posts StateChanged to the UI thread.</summary>
+    private void OnPresetAdvanced(int index) => Engine?.SetVisPreset(index);
+
+    /// <summary>The current preset's display name (empty when the mode has no presets or none
+    /// is loaded yet).</summary>
+    public string PresetDisplayName => (_current as IPresetVisualization)?.CurrentPresetName ?? "";
+
+    /// <summary>Step the current preset visualization's selection (no-op outside preset modes).</summary>
+    public void StepPreset(int delta) { if (_current is IPresetVisualization pv) pv.StepPreset(delta); }
+
+    /// <summary>Randomise the current preset visualization's selection.</summary>
+    public void RandomPreset() { if (_current is IPresetVisualization pv) pv.RandomPreset(); }
+
+    /// <summary>Rescan the preset pool (after a user import) and optionally select the imported
+    /// preset's index.</summary>
+    public void RefreshPresets(int? selectIndex = null)
+    {
+        if (_current is not IPresetVisualization pv) return;
+        pv.RefreshPresets();
+        if (selectIndex is int i) pv.SelectPreset(i);
     }
 
     private void Tick()
@@ -129,6 +156,31 @@ public sealed class VisualizerPanel : Control
             }
             _current = next;
             _currentMode = -1;
+        }
+
+        // Preset visuals (MilkDrop, WP D): wire the shared PCM source on activation, listen for
+        // engine-driven preset changes (auto-rotation) and push the persisted selection/rotation
+        // whenever the owner changes it ([ / ] / R keys, deck buttons, settings).
+        if (_current is IPresetVisualization pv)
+        {
+            if (_currentMode == -1)
+            {
+                pv.AttachSource(_analyzer.Tap);
+                if (!ReferenceEquals(_pvSubscribed, pv))
+                {
+                    if (_pvSubscribed != null) _pvSubscribed.PresetAdvanced -= OnPresetAdvanced;
+                    pv.PresetAdvanced += OnPresetAdvanced;
+                    _pvSubscribed = pv;
+                }
+                _pvLastPreset = int.MinValue;
+                _pvLastAuto = false;
+            }
+            if (State.VisPreset != _pvLastPreset || State.VisAuto != _pvLastAuto)
+            {
+                _pvLastPreset = State.VisPreset;
+                _pvLastAuto = State.VisAuto;
+                pv.PushState(State.VisPreset, State.VisAuto);
+            }
         }
 
         if (_current is not IGpuVisualization gpu)

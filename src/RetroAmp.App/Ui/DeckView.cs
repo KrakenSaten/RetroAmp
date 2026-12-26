@@ -24,6 +24,10 @@ public sealed class DeckView : Panel
     public Action? OpenFiles { get; set; }
     public Action? OpenFolder { get; set; }
 
+    /// <summary>Set by the host window (MilkDrop preset import dialogs, WP D).</summary>
+    public Action? ImportPresetFiles { get; set; }
+    public Action? ImportPresetFolder { get; set; }
+
     private readonly KeyboardShortcuts _shortcuts;
     private readonly DispatcherTimer _ticker;
     private long _tickerValue;
@@ -54,6 +58,7 @@ public sealed class DeckView : Panel
     private readonly RetroButton _btnMenu;
     private readonly RetroButton _btnVisPrev;
     private readonly RetroButton _btnVisNext;
+    private readonly RetroButton _btnVisAuto;
     private readonly RetroButton _btnVisClose;
     private readonly TextBlock _visName = new();
     private readonly Border _visNameField;
@@ -68,7 +73,6 @@ public sealed class DeckView : Panel
     {
         Engine = engine;
         Vm = vm;
-        _shortcuts = new KeyboardShortcuts(vm, () => OpenFiles?.Invoke(), () => OpenFolder?.Invoke());
         ClipToBounds = true;
 
         _lcd = new LcdDisplay
@@ -79,6 +83,9 @@ public sealed class DeckView : Panel
         };
         _vis = new VisualizerPanel { OnTap = ToggleVisExpanded };
         _vis.InitAnalyzer(engine);
+        // Built after _vis exists: the preset shortcuts route through the panel.
+        _shortcuts = new KeyboardShortcuts(vm, () => OpenFiles?.Invoke(), () => OpenFolder?.Invoke(),
+            delta => _vis.StepPreset(delta), () => _vis.RandomPreset());
 
         _seek = new RetroSlider
         {
@@ -155,10 +162,14 @@ public sealed class DeckView : Panel
         _btnMenu = MakeButton(() => OpenMenu(-1, _btnMenu!.Bounds.Position, _btnMenu!.Bounds), visual: Dims.ButtonVisual);
         _btnMenu.ContentControl = new PanelGlyph { Icon = PanelIcon.Menu, Width = 11, Height = 11 };
 
-        _btnVisPrev = MakeButton(() => engine.CycleVisMode(), visual: Dims.ButtonVisual);
+        // Vis bar (expanded mode): in MILKDROP the arrows step through presets (Android
+        // reference behaviour); in the other modes they cycle the visualization modes.
+        _btnVisPrev = MakeButton(() => StepVis(-1), visual: Dims.ButtonVisual);
         _btnVisPrev.ContentControl = new PanelGlyph { Icon = PanelIcon.Left, Width = 9, Height = 11 };
-        _btnVisNext = MakeButton(engine.CycleVisMode, visual: Dims.ButtonVisual);
+        _btnVisNext = MakeButton(() => StepVis(1), visual: Dims.ButtonVisual);
         _btnVisNext.ContentControl = new PanelGlyph { Icon = PanelIcon.Right, Width = 9, Height = 11 };
+        _btnVisAuto = MakeButton(() => engine.ToggleVisAuto(), toggle: true, accent: RetroColors.Brush(RetroColors.Cyan), visual: Dims.ButtonVisual);
+        _btnVisAuto.ContentControl = Label("AUTO", 9);
         _btnVisClose = MakeButton(ToggleVisExpanded, visual: Dims.ButtonVisual);
         _btnVisClose.ContentControl = new PanelGlyph { Icon = PanelIcon.Close, Width = 10, Height = 10 };
         _btnVisMode = MakeButton(engine.CycleVisMode, visual: Dims.ButtonVisual);
@@ -185,6 +196,7 @@ public sealed class DeckView : Panel
         _ticker.Tick += (_, _) =>
         {
             _tickerValue = Environment.TickCount64;
+            SyncVisName(); // the engine loads presets asynchronously; converge the name field
             _lcd.InvalidateVisual();
         };
 
@@ -202,7 +214,7 @@ public sealed class DeckView : Panel
         foreach (var b in new[] { _btnPrev, _btnPlay, _btnStop, _btnNext, _btnEject, _btnShuffle, _btnRepeat })
             Children.Add(b);
         Children.Add(_playlist);
-        foreach (var b in new[] { _btnAddFile, _btnAddFolder, _btnRemove, _btnClear, _btnList, _btnShuffleC, _btnRepeatC, _btnVisC, _btnMenu, _btnVisPrev, _btnVisNext, _btnVisClose, _btnVisMode })
+        foreach (var b in new[] { _btnAddFile, _btnAddFolder, _btnRemove, _btnClear, _btnList, _btnShuffleC, _btnRepeatC, _btnVisC, _btnMenu, _btnVisPrev, _btnVisNext, _btnVisAuto, _btnVisClose, _btnVisMode })
             Children.Add(b);
         Children.Add(_volume);
         Children.Add(_volumeIcon);
@@ -320,12 +332,16 @@ public sealed class DeckView : Panel
         _btnRepeatC.IsChecked = state.Repeat;
         _btnList.IsChecked = _showList;
         _btnVisC.IsChecked = state.PlayState == PlayState.Playing || _visExpanded;
+        // AUTO toggle: MilkDrop-only, checked while automatic preset rotation is on (Android parity).
+        bool milkMode = state.VisMode == Settings.VisModeMilkDrop;
+        _btnVisAuto.IsEnabled = milkMode;
+        _btnVisAuto.IsChecked = milkMode && state.VisAuto;
 
         long totalMs = state.Tracks.Where(t => t.DurationMs != null).Sum(t => t.DurationMs!.Value);
         _playlist.InfoText = state.Tracks.Count == 0 ? ""
             : Strings.InfoTracks(state.Tracks.Count, TrackInfo.FormatTime(totalMs), state.Queue.Count > 0 ? $" +{state.Queue.Count}" : "");
 
-        _visName.Text = Strings.VisModes[Math.Clamp(state.VisMode, 0, Strings.VisModes.Length - 1)];
+        SyncVisName();
 
         TitleChanged?.Invoke(state.CurrentTrack?.Title);
 
@@ -338,6 +354,32 @@ public sealed class DeckView : Panel
         _seek.InvalidateVisual();
         _volume.InvalidateVisual();
     }
+
+    /// <summary>The vis-bar name field shows the mode name — or, in MILKDROP, the current
+    /// preset's name (uppercased like the Android reference; the mode name until the engine
+    /// has loaded one). Called from SyncState and the ticker so async engine loads converge.</summary>
+    private void SyncVisName()
+    {
+        int mode = Math.Clamp(Engine.State.VisMode, 0, Strings.VisModes.Length - 1);
+        string text = Strings.VisModes[mode];
+        if (mode == Settings.VisModeMilkDrop)
+        {
+            string preset = _vis.PresetDisplayName;
+            if (preset.Length > 0) text = preset.ToUpperInvariant();
+        }
+        if (_visName.Text != text) _visName.Text = text;
+    }
+
+    /// <summary>Vis-bar arrows: step presets in MILKDROP, cycle modes otherwise (Android parity).</summary>
+    private void StepVis(int delta)
+    {
+        if (Engine.State.VisMode == Settings.VisModeMilkDrop) _vis.StepPreset(delta);
+        else Engine.CycleVisMode();
+    }
+
+    /// <summary>Refresh the MilkDrop preset pool after a user import and optionally select the
+    /// imported preset (the host window calls this after the import dialogs).</summary>
+    public void RefreshMilkDropPresets(int? selectIndex = null) => _vis.RefreshPresets(selectIndex);
 
     // ---------- Layout ----------
 
@@ -482,15 +524,17 @@ public sealed class DeckView : Panel
         _vis.Arrange(new Rect(content.X, y, content.Width, visH));
         y += visH + 3;
 
-        // Visualiser control bar: mode navigation, name, MODUS and close.
+        // Visualiser control bar: prev | name | next | AUTO | MODUS | close (Android reference).
         double barX = content.X;
-        double btn = 30;
+        double btn = 30, autoW = 40, closeW = 30, modeW = 46;
         _btnVisPrev.Arrange(new Rect(barX, y, btn, 26)); barX += btn + 3;
-        double closeW = 30, modeW = 46;
         _btnVisClose.Arrange(new Rect(content.Right - closeW, y, closeW, 26));
         _btnVisMode.Arrange(new Rect(content.Right - closeW - 3 - modeW, y, modeW, 26));
+        _btnVisAuto.Arrange(new Rect(content.Right - closeW - 3 - modeW - 3 - autoW, y, autoW, 26));
+        double nextX = content.Right - closeW - 3 - modeW - 3 - autoW - 3 - btn;
+        _btnVisNext.Arrange(new Rect(nextX, y, btn, 26));
         double nameX = barX;
-        double nameW = Math.Max(0, content.Width - (barX - content.X) - closeW - 3 - modeW - 3 - 6);
+        double nameW = Math.Max(0, (nextX - 3) - nameX);
         _visNameField.Arrange(new Rect(nameX, y, nameW, 26));
         y += 26 + 3;
 
@@ -606,6 +650,9 @@ public sealed class DeckView : Panel
         {
             items.Add(new ContextMenuOverlay.Item(Strings.CtxAddFiles, Strings.CtxAddFilesKey, () => OpenFiles?.Invoke()));
             items.Add(new ContextMenuOverlay.Item(Strings.CtxAddFolder, Strings.CtxAddFolderKey, () => OpenFolder?.Invoke()));
+            // WP D: MilkDrop preset import (files or a whole folder of *.milk).
+            items.Add(new ContextMenuOverlay.Item(Strings.CtxImportPreset, null, () => ImportPresetFiles?.Invoke()));
+            items.Add(new ContextMenuOverlay.Item(Strings.CtxImportPresetFolder, null, () => ImportPresetFolder?.Invoke()));
             items.Add(new ContextMenuOverlay.Item(Strings.CtxClear, null, () => Vm.ClearPlaylist(), Engine.State.Tracks.Count > 0));
         }
         _menu.Show(pos, items, Bounds, aboveAnchor);

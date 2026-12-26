@@ -1,5 +1,6 @@
 namespace RetroAmp.App.Visualization;
 
+using RetroAmp.App.Visualization.MilkDrop;
 using RetroAmp.Core;
 
 /// <summary>
@@ -23,6 +24,9 @@ public sealed class VisualizationRegistry
             list.Add(new RetroClassicVisualization($"classic{i}", Strings.VisModes[i], i));
         // GPU family: the first RetroAmp Original.
         list.Add(new AuroraVisual());
+        // WP D: MilkDrop Heritage — native libprojectM 4.1.8 on a dedicated render thread
+        // (hidden window + WGL). App-local DLLs in native/win-arm64; presets bundled + user dir.
+        list.Add(new MilkDropVisual(Strings.VisModes[^1]));
         return new VisualizationRegistry(list);
     }
 

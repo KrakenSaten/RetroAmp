@@ -20,6 +20,10 @@ public sealed class Analyzer
 
     private readonly IAudioTap _tap;
 
+    /// <summary>The shared PCM source. PcmTap reads are position-based (stateless window
+    /// lookups), so multi-reader use is safe by design — the MilkDrop engine (WP D) shares it.</summary>
+    public IAudioTap Tap => _tap;
+
     private readonly float[] _inL = new float[FftSize];
     private readonly float[] _inR = new float[FftSize];
     private readonly float[] _re = new float[FftSize];

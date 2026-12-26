@@ -85,6 +85,40 @@ public interface ICpuVisualization : IVisualization
 }
 
 /// <summary>
+/// Visualizations with preset-like state (MilkDrop Heritage, WP D): the host attaches the
+/// shared PCM source before Initialize and pushes the persisted selection + rotation flag on
+/// activation and whenever it changes. PcmTap is position-based, so sharing it with the
+/// Analyzer is safe by design. Stepping/selection/randomisation run inside the visualization
+/// (it owns the live pool); <see cref="PresetAdvanced"/> reports engine-driven changes back so
+/// the host can persist them.
+/// </summary>
+public interface IPresetVisualization : IVisualization
+{
+    void AttachSource(IAudioTap tap);
+    void PushState(int presetIndex, bool autoRotate);
+
+    /// <summary>Raised when the engine changes the preset on its own (auto-rotation, user
+    /// stepping); the index is the normalised position in the live pool. Fires on the render
+    /// thread — subscribers must marshal.</summary>
+    event Action<int>? PresetAdvanced;
+
+    /// <summary>Display name of the currently loaded preset (empty until one is loaded).</summary>
+    string CurrentPresetName { get; }
+
+    /// <summary>Step the selection by delta (wraps through the pool).</summary>
+    void StepPreset(int delta);
+
+    /// <summary>Select a different preset at random (no-op with a single-preset pool).</summary>
+    void RandomPreset();
+
+    /// <summary>Select the preset at <paramref name="index"/> (wraps through the pool).</summary>
+    void SelectPreset(int index);
+
+    /// <summary>Rescan the bundled + user preset directories (after a user import).</summary>
+    void RefreshPresets();
+}
+
+/// <summary>
 /// GPU family: renders offscreen into an internal framebuffer and hands the pixels to the host
 /// (which blits them into an Avalonia bitmap). Implementations must use a BGRA-order framebuffer
 /// (<c>B8_G8_R8_A8_UNorm</c>) so the host can memcpy straight into <c>Bgra32</c>.
