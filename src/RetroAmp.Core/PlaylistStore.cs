@@ -26,11 +26,21 @@ public sealed record Settings
     /// </summary>
     public IReadOnlyList<string> Folders { get; init; } = Array.Empty<string>();
 
-    public static int VisModeCount => 5;
+    public static int VisModeCount => 6;
 
-    /// <summary>Index of the MilkDrop Heritage mode. Appended last so every previously persisted
-    /// VisMode keeps its meaning (registry order == Strings.VisModes order; a test asserts it).</summary>
+    /// <summary>Index of the MilkDrop Heritage mode. Appended last (at WP D) so every previously
+    /// persisted VisMode keeps its meaning (registry order == Strings.VisModes order; a test
+    /// asserts it).</summary>
     public const int VisModeMilkDrop = 4;
+
+    /// <summary>Index of the Crystal Nexus mode (WP F, flagship original). Appended last so every
+    /// previously persisted VisMode keeps its meaning.</summary>
+    public const int VisModeCrystalNexus = 5;
+
+    /// <summary>True for the visualization modes that carry a preset/variant pool — MilkDrop
+    /// Heritage presets and Crystal Nexus built-in variants. These are the modes that respond to
+    /// the [ / ] / R keys, the deck arrows and the AUTO toggle, and that persist a selection.</summary>
+    public static bool IsPresetMode(int visMode) => visMode == VisModeMilkDrop || visMode == VisModeCrystalNexus;
 
     /// <summary>Clamps everything into range, like the Android loadSettings does.</summary>
     public Settings Clamped() => new()

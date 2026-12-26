@@ -332,10 +332,11 @@ public sealed class DeckView : Panel
         _btnRepeatC.IsChecked = state.Repeat;
         _btnList.IsChecked = _showList;
         _btnVisC.IsChecked = state.PlayState == PlayState.Playing || _visExpanded;
-        // AUTO toggle: MilkDrop-only, checked while automatic preset rotation is on (Android parity).
-        bool milkMode = state.VisMode == Settings.VisModeMilkDrop;
-        _btnVisAuto.IsEnabled = milkMode;
-        _btnVisAuto.IsChecked = milkMode && state.VisAuto;
+        // AUTO toggle: preset modes only (MilkDrop presets, Crystal Nexus variants), checked while
+        // automatic rotation is on (Android parity).
+        bool presetMode = Settings.IsPresetMode(state.VisMode);
+        _btnVisAuto.IsEnabled = presetMode;
+        _btnVisAuto.IsChecked = presetMode && state.VisAuto;
 
         long totalMs = state.Tracks.Where(t => t.DurationMs != null).Sum(t => t.DurationMs!.Value);
         _playlist.InfoText = state.Tracks.Count == 0 ? ""
@@ -355,14 +356,15 @@ public sealed class DeckView : Panel
         _volume.InvalidateVisual();
     }
 
-    /// <summary>The vis-bar name field shows the mode name — or, in MILKDROP, the current
-    /// preset's name (uppercased like the Android reference; the mode name until the engine
-    /// has loaded one). Called from SyncState and the ticker so async engine loads converge.</summary>
+    /// <summary>The vis-bar name field shows the mode name — or, in a preset mode (MILKDROP,
+    /// CRYSTAL NEXUS), the current preset/variant's name (uppercased like the Android reference;
+    /// the mode name until one is loaded). Called from SyncState and the ticker so async engine
+    /// loads converge.</summary>
     private void SyncVisName()
     {
         int mode = Math.Clamp(Engine.State.VisMode, 0, Strings.VisModes.Length - 1);
         string text = Strings.VisModes[mode];
-        if (mode == Settings.VisModeMilkDrop)
+        if (Settings.IsPresetMode(mode))
         {
             string preset = _vis.PresetDisplayName;
             if (preset.Length > 0) text = preset.ToUpperInvariant();
@@ -370,10 +372,11 @@ public sealed class DeckView : Panel
         if (_visName.Text != text) _visName.Text = text;
     }
 
-    /// <summary>Vis-bar arrows: step presets in MILKDROP, cycle modes otherwise (Android parity).</summary>
+    /// <summary>Vis-bar arrows: step presets/variants in preset modes, cycle modes otherwise
+    /// (Android parity).</summary>
     private void StepVis(int delta)
     {
-        if (Engine.State.VisMode == Settings.VisModeMilkDrop) _vis.StepPreset(delta);
+        if (Settings.IsPresetMode(Engine.State.VisMode)) _vis.StepPreset(delta);
         else Engine.CycleVisMode();
     }
 

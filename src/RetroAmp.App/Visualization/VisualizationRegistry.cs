@@ -26,7 +26,11 @@ public sealed class VisualizationRegistry
         list.Add(new AuroraVisual());
         // WP D: MilkDrop Heritage — native libprojectM 4.1.8 on a dedicated render thread
         // (hidden window + WGL). App-local DLLs in native/win-arm64; presets bundled + user dir.
-        list.Add(new MilkDropVisual(Strings.VisModes[^1]));
+        list.Add(new MilkDropVisual(Strings.VisModes[Settings.VisModeMilkDrop]));
+        // WP F: Crystal Nexus — RetroAmp's flagship original (D3D11/Veldrid offscreen with a
+        // built-in variant pool). Appended last so every previously persisted VisMode keeps its
+        // meaning (registry order == Strings.VisModes order; a test asserts it).
+        list.Add(new CrystalNexusVisual());
         return new VisualizationRegistry(list);
     }
 

@@ -97,10 +97,10 @@ public sealed class KeyboardShortcuts
             case Key.Q:
                 _vm.ToggleQueueSelected();
                 return true;
-            case Key.OemOpenBrackets:  // [ — previous MilkDrop preset (WP D; only in MILKDROP mode)
-            case Key.OemCloseBrackets: // ] — next MilkDrop preset
-            case Key.R:                // R — random MilkDrop preset (Windows-only extension)
-                if (_vm.Engine.State.VisMode != Settings.VisModeMilkDrop) return false;
+            case Key.OemOpenBrackets:  // [ — previous preset/variant (preset modes only)
+            case Key.OemCloseBrackets: // ] — next preset/variant
+            case Key.R:                // R — random preset/variant (Windows-only extension)
+                if (!Settings.IsPresetMode(_vm.Engine.State.VisMode)) return false;
                 if (key == Key.R) _randomVisPreset();
                 else _stepVisPreset(key == Key.OemCloseBrackets ? 1 : -1);
                 return true;
