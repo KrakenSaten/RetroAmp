@@ -361,10 +361,23 @@ Owner mission: M2.1 playback corrections + M3 visualization renaissance. Details
   engine write-back, fault isolation → Iris. Suite 94/94 (+11 vs HEAD). Headless engine harness
   (desktop input unavailable unattended): all checks pass — real content (631 colours), audio
   coupling 1.54×, reactivity 1.48×, preset switching + import + fault isolation. Live smoke:
-  auto-rotation cycled at 30 s cadence, graceful close, owner state byte-identical. Documented
-  machine-specific limitation: the ARM64 NVIDIA driver (621.14) allocates the GL surface at ~1/4
-  scale — the picture occupies the bottom quarter band on this machine (present since the PoC,
-  root-caused over 30+ triage runs; full record + owner options in `docs/M3_EXECUTION.md` §WP D).
-- Next: owner review/acceptance of WP D; WP E/F (RetroAmp Originals — Crystal Nexus highest
+  auto-rotation cycled at 30 s cadence, graceful close, owner state byte-identical.
+  The machine-specific ARM64 surface defect (driver allocates the GL surface at ~1/4
+  scale — picture confined to the bottom quarter band; present since the PoC) was
+  root-caused by fix round `t_fcf6b632` (E0–E4: unfixable in code, driver route exhausted)
+  and resolved by owner decision (d): full record in `docs/M3_EXECUTION.md` §WP D.
+- WP D option (d) — FB0-defect detection + Iris fallback — VERIFIED, 2026-12-26
+  (task `t_152ce6ed`): one-shot surface-scale probe at MILKDROP engine init
+  (warmup + known-colour drawPixels + readback row-coverage; 10–21 ms) detects the
+  defect (0.249–0.250 on this machine; ≈1.0 healthy); pure decision logic in
+  `RetroAmp.Core/MilkDropSurfaceProbe.cs` — ≤0.50 → latch to Iris with measured diag,
+  ≥0.85 → keep, borderline/ambiguous/measurement-failure → keep + log (never latch on
+  a false positive). Persisted `VisMode` stays MILKDROP → auto-upgrade on a driver fix
+  or compatible machine. Suite 109/109 (+15 tests); engine harness 16/16; live smoke:
+  probe latches with measured diag, playback + AURORA/SPEKTRUM unaffected, graceful
+  close, owner state byte-identical. Compatible-driver full-frame path implemented but
+  untestable on this machine (unit tests + code review; owner acceptance is the gate).
+- Next: owner review/acceptance of WP D + option (d); research track (@researcher,
+  separate task) may propose a better route later; WP E/F (RetroAmp Originals — Crystal Nexus highest
   creative priority, architecture exists via WP B).
 

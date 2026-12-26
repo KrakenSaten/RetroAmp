@@ -11,6 +11,12 @@ namespace RetroAmp.App.Visualization.MilkDrop;
 /// feeds PCM windows from the position-based <see cref="IAudioTap"/> (multi-reader safe by
 /// design), renders to the default framebuffer (the only target in 4.1.8 — PoC #4), binds FBO 0
 /// before glReadPixels and publishes frames for the host to blit.
+/// WP D option (d): a one-shot FB0 surface-scale probe runs at engine init (before projectM
+/// creation) and detects the ARM64 NVIDIA ICD defect — the window-surface default framebuffer
+/// allocated at ~1/4 the window size per axis (fix round t_fcf6b632, E0-E4). On defective
+/// drivers the engine fails here with a measured diag entry and the host latches the panel to
+/// Iris for the session while the persisted VisMode stays MILKDROP (auto-upgrade on a driver
+/// fix or compatible machine). Inconclusive/borderline measurements never latch.
 /// Any failure marks the engine failed; the host visual surfaces it as
 /// <see cref="GpuUnavailableException"/> so the panel latches to Iris (WP B fault-isolation
 /// policy). All GL/projectM calls happen on the render thread only.
@@ -27,6 +33,7 @@ public sealed class MilkDropEngine : IDisposable
 
     private readonly IAudioTap _tap;
     private readonly Action<string> _log;
+    private readonly bool _surfaceProbe;
     private Thread? _thread;
     private volatile bool _running;
     private volatile bool _disposed;
@@ -76,10 +83,11 @@ public sealed class MilkDropEngine : IDisposable
     /// <summary>Playback state mirror — set by the host visual every tick; drives silence feeding.</summary>
     public bool Playing { get => _playing; set => _playing = value; }
 
-    public MilkDropEngine(IAudioTap tap, Action<string>? log = null)
+    public MilkDropEngine(IAudioTap tap, Action<string>? log = null, bool surfaceProbe = true)
     {
         _tap = tap ?? throw new ArgumentNullException(nameof(tap));
         _log = log ?? (_ => { });
+        _surfaceProbe = surfaceProbe;
     }
 
     /// <summary>Push the persisted preset selection + rotation flag (before or while running).
@@ -234,6 +242,14 @@ public sealed class MilkDropEngine : IDisposable
         {
             if (!CreateGlWindow(width, height, out int cw, out int ch)) return;
             if (!CreateGlContext(out int glew)) return;
+
+            // WP D option (d) — owner decision 2026-12-26: one-shot FB0 surface-scale probe.
+            // The ARM64 NVIDIA ICD allocates the window-surface default framebuffer at ~1/4 the
+            // window size per axis (fix round t_fcf6b632, E0-E4); on such drivers the engine
+            // latches to the Iris fallback path here, before any projectM frame is published.
+            // Compatible drivers measure ~1:1 and MILKDROP proceeds unchanged. Runs before
+            // projectm_create: the probe is pure GL and the surface exists with the context.
+            if (_surfaceProbe && !ProbeSurfaceScale(cw, ch)) return;
 
             _pm = ProjectM.projectm_create();
             if (_pm == IntPtr.Zero) { Fail("projectm_create returned NULL"); return; }
@@ -495,6 +511,150 @@ public sealed class MilkDropEngine : IDisposable
         _log($"MilkDrop engine resized to {w}x{h}");
     }
 
+    // ------------------------------------------------------------------ FB0 surface-scale probe (WP D option d)
+
+    /// <summary>
+    /// One-shot measurement of the default framebuffer's actual render size (no direct GL query
+    /// exists for FB0). Empirical recipe, verified on the target ICD 2026-12-26 (probe harness
+    /// cell matrix — scratch fb0-probe/fb0-probe2): a 4x fixed-function warmup (clear + quadrant
+    /// quads + read + swap) makes raster writes readable on the defective surface, after which a
+    /// full-frame known-colour glDrawPixels + wglSwapBuffers + glReadPixels yields a row-coverage
+    /// measurement of the surface. On the ARM64 NVIDIA ICD (component 621.14) the measured
+    /// vertical coverage is 0.249-0.250 (1/4 per axis — fix round E0-E4 root cause, confirmed at
+    /// both 624x321 and the app's 596x692 engine window); a healthy driver measures ~1.0.
+    /// The engine itself never swaps; the single probe swap targets the hidden off-screen window
+    /// and was verified not to disturb projectM's subsequent rendering (harness cell N).
+    /// Returns true when the engine should continue — healthy OR inconclusive: a false latch
+    /// loses MILKDROP entirely, so ambiguity/borderline/measurement-failure never fails the
+    /// engine (owner decision (d) + task §4.1(e)). Returns false when the defect was detected
+    /// (Fail already called — the host visual latches the panel to Iris for the session).
+    /// Cost: one-shot at engine init (5 readbacks + one analysis pass, well under 100 ms).
+    /// </summary>
+    private bool ProbeSurfaceScale(int w, int h)
+    {
+        const byte ProbeR = 0, ProbeG = 255, ProbeB = 0; // known colour: full-frame green fill
+        const int Tolerance = 10;                        // per-channel match tolerance
+        var probe = Stopwatch.StartNew();
+        IntPtr buf = Marshal.AllocHGlobal(w * h * 4);
+        try
+        {
+            // Ortho projection for the warmup quads (reset to identity after the probe;
+            // projectM manages its own matrix state per frame regardless).
+            ProjectM.glMatrixMode(ProjectM.GL_PROJECTION);
+            ProjectM.glLoadIdentity();
+            ProjectM.glOrtho(0, w, 0, h, -1, 1);
+            ProjectM.glMatrixMode(ProjectM.GL_MODELVIEW);
+            ProjectM.glLoadIdentity();
+
+            // Warmup: 4x (cyan clear + quadrant quads + flush + read + swap). Part of the proven
+            // recipe: without it, raster writes are not readable on the defective surface
+            // (harness cells D/E/J vs F/G). Warmup GL errors are informational only — the probe
+            // readback + coverage analysis below are authoritative.
+            for (int i = 0; i < 4; i++)
+            {
+                ProjectM.glViewport(0, 0, w, h);
+                ProjectM.glClearColor(0f, 1f, 1f, 1f);
+                ProjectM.glClear(ProjectM.GL_COLOR_BUFFER_BIT);
+                DrawWarmupQuads(w, h);
+                ProjectM.glFlush();
+                ProjectM.glReadPixels(0, 0, w, h, ProjectM.GL_RGBA, ProjectM.GL_UNSIGNED_BYTE, buf);
+                ProjectM.wglSwapBuffers(_hdc);
+            }
+            int drained = DrainGlErrors();
+            if (drained != 0) _log($"MilkDrop surface probe: warmup drained GL error 0x{drained:X4} (informational)");
+
+            // Probe: black clear + full-frame green raster fill + swap + zeroed readback.
+            ProjectM.glViewport(0, 0, w, h);
+            ProjectM.glClearColor(0f, 0f, 0f, 1f);
+            ProjectM.glClear(ProjectM.GL_COLOR_BUFFER_BIT);
+            FillUnmanaged(buf, w, h, ProbeR, ProbeG, ProbeB);
+            ProjectM.glRasterPos2f(0f, 0f);
+            ProjectM.glDrawPixels(w, h, ProjectM.GL_RGBA, ProjectM.GL_UNSIGNED_BYTE, buf);
+            int drawErr = ProjectM.glGetError();
+            ProjectM.glFlush();
+            ProjectM.wglSwapBuffers(_hdc);
+            // Clean the buffer before the probe read: if the read returns nothing, stale warmup
+            // residue (which includes a green quad quadrant) must not fake coverage. Native
+            // memset via Span.Clear — a per-byte Marshal loop cost ~1.5 s at 596x692.
+            unsafe { new Span<byte>((void*)buf, w * h * 4).Clear(); }
+            ProjectM.glReadPixels(0, 0, w, h, ProjectM.GL_RGBA, ProjectM.GL_UNSIGNED_BYTE, buf);
+            int readErr = ProjectM.glGetError();
+
+            // Reset the matrices the warmup left behind.
+            ProjectM.glMatrixMode(ProjectM.GL_PROJECTION);
+            ProjectM.glLoadIdentity();
+            ProjectM.glMatrixMode(ProjectM.GL_MODELVIEW);
+            ProjectM.glLoadIdentity();
+
+            if (drawErr != 0 || readErr != 0)
+            {
+                _log($"MilkDrop surface probe: GL error draw=0x{drawErr:X4} read=0x{readErr:X4} — measurement inconclusive; MILKDROP kept (no latch)");
+                return true;
+            }
+
+            byte[] frame = new byte[w * h * 4];
+            Marshal.Copy(buf, frame, 0, frame.Length);
+            var coverage = MilkDropSurfaceProbe.AnalyzeCoverage(frame, w, h, ProbeR, ProbeG, ProbeB, Tolerance);
+            var verdict = MilkDropSurfaceProbe.Decide(true, w, h, coverage, null, out _, out string detail);
+            probe.Stop();
+            switch (verdict)
+            {
+                case MilkDropSurfaceVerdict.Healthy:
+                    _log($"MilkDrop surface probe ({probe.ElapsedMilliseconds} ms): " + detail + " — MILKDROP enabled");
+                    return true;
+                case MilkDropSurfaceVerdict.Defective:
+                    Fail($"[{probe.ElapsedMilliseconds} ms] " + detail); // host visual surfaces this as GpuUnavailableException -> panel latches to Iris
+                    return false;
+                default:
+                    _log($"MilkDrop surface probe ({probe.ElapsedMilliseconds} ms): " + detail);
+                    return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            // A probe failure must never kill the engine or latch the panel (prefer keeping
+            // MILKDROP over a false latch — task §4.1(e)).
+            _log("MilkDrop surface probe failed: " + ex.Message + " — MILKDROP kept (no latch)");
+            return true;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buf);
+        }
+    }
+
+    private static void DrawWarmupQuads(int w, int h)
+    {
+        int hw = w / 2, hh = h / 2;
+        ProjectM.glBegin(ProjectM.GL_QUADS);
+        ProjectM.glColor3f(1f, 0f, 0f); ProjectM.glVertex2f(0, 0); ProjectM.glVertex2f(hw, 0); ProjectM.glVertex2f(hw, hh); ProjectM.glVertex2f(0, hh);
+        ProjectM.glColor3f(0f, 1f, 0f); ProjectM.glVertex2f(hw, 0); ProjectM.glVertex2f(w, 0); ProjectM.glVertex2f(w, hh); ProjectM.glVertex2f(hw, hh);
+        ProjectM.glColor3f(0f, 0f, 1f); ProjectM.glVertex2f(0, hh); ProjectM.glVertex2f(hw, hh); ProjectM.glVertex2f(hw, h); ProjectM.glVertex2f(0, h);
+        ProjectM.glColor3f(1f, 1f, 0f); ProjectM.glVertex2f(hw, hh); ProjectM.glVertex2f(w, hh); ProjectM.glVertex2f(w, h); ProjectM.glVertex2f(hw, h);
+        ProjectM.glEnd();
+    }
+
+    private static void FillUnmanaged(IntPtr buf, int w, int h, byte r, byte g, byte b)
+    {
+        unsafe
+        {
+            byte* p = (byte*)buf;
+            for (int i = 0; i < w * h; i++) { p[i * 4] = r; p[i * 4 + 1] = g; p[i * 4 + 2] = b; p[i * 4 + 3] = 255; }
+        }
+    }
+
+    /// <summary>Drains pending GL errors; returns the last one seen (0 when clean).</summary>
+    private static int DrainGlErrors()
+    {
+        int last = 0;
+        while (true)
+        {
+            int e = ProjectM.glGetError();
+            if (e == 0) return last;
+            last = e;
+        }
+    }
+
     // ------------------------------------------------------------------ GL/window lifecycle (render thread)
 
     private bool CreateGlWindow(int wantW, int wantH, out int glW, out int glH)
@@ -720,7 +880,10 @@ public sealed class MilkDropEngine : IDisposable
     {
         if (s_preInitDone) return;
         s_preInitDone = true;
-        var dummy = new MilkDropEngine(new SilentTap(), msg => log?.Invoke("[pre-init] " + msg));
+        // surfaceProbe: false — the dummy must complete the proven ~400 ms paced-frame recipe
+        // (an early probe failure would truncate it and risk the defect not being absorbed);
+        // the probe only makes sense on the real engine's context anyway.
+        var dummy = new MilkDropEngine(new SilentTap(), msg => log?.Invoke("[pre-init] " + msg), surfaceProbe: false);
         try
         {
             dummy.Configure(0, autoRotate: false);

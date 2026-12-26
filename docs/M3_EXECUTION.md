@@ -595,6 +595,11 @@ the owner: (a) NVIDIA driver update may fix the surface allocation;
 path entirely but is a larger change; (c) accept the band on this machine.
 On a normal GL driver the integration renders full-frame with no code
 change.
+*(Superseded 2026-12-26: the fix round `t_fcf6b632` (E0–E4) exhausted the
+workaround route and the owner rejected the band; option (d) — FB0-defect
+detection + Iris fallback — was chosen and implemented. See the option (d)
+closeout below; the "bottom quarter band" limitation no longer applies —
+on this machine MILKDROP now latches to Iris instead of showing the band.)*
 
 **Deviations:** desktop interactive smoke was impossible (input blocked in
 unattended single-query mode) — headless harness + diag/pixel evidence used
@@ -602,3 +607,95 @@ instead; the two stale 2026-12-17 live-playing screenshots (pre-fix era)
 were moved non-destructively to scratch (`superseded-screenshots/`);
 `publish/RetroAmp2` holds an intermediate build (the canonical delivery is
 `publish/RetroAmp`, republished with the final hidden-window build).
+
+### WP D option (d) — FB0-defect detection + Iris fallback (2026-12-26, task `t_152ce6ed`)
+
+**Status: VERIFIED — implemented, committed on `master`.** The owner
+rejected the quarter band («det er jo bedre enn ingenting, men dette må
+forbedres!») and chose option **(d)** — precise FB0-defect detection with a
+graceful Iris fallback on defective drivers («D og research», 2026-12-26) —
+so the MILKDROP/.milk heritage stays in the code and renders full-frame on
+compatible drivers with zero user action.
+
+**Root cause — fix round `t_fcf6b632` (E0–E4, measured; recorded here so the
+findings survive scratch pruning):**
+- The ARM64 NVIDIA ICD (driver component 621.14, the newest for RTX Spark
+  ARM64 — the 621.47 Studio package installs the same component,
+  owner-verified) allocates the WGL window-surface **default framebuffer at
+  1/4 the size per axis** (156×80 at a 624×321 window; confirmed size-
+  independent: 149×173 at the app's 596×692 engine window). There is no
+  direct GL query for the default-FB size.
+- projectM 4.1.8 overrides the engine `glViewport` every frame and renders
+  the full frame into the projectM-window-sized viewport; the rasterizer
+  clips against the small FB0, so only the **bottom-left 1/16 corner** is
+  ever stored. The 4× horizontal tiling seen in readbacks is
+  `glReadPixels` wrap (autocorrelation period 156 = W/4).
+- E1 — DPI awareness, window size, pixel format, loader: independent of the
+  defect (all fail identically). E2 — pbuffer surface: `wglMakeCurrent`
+  rejected on this ICD. E3 — oversized window/projectM: the viewport:FB0
+  ratio stays fixed at 4:1. E4 — ANGLE: unreachable from projectM's static
+  desktop-GL imports (`glew32.dll` + `OPENGL32.dll`).
+- `wglCreateContextAttribsARB` returns NULL on this ICD; legacy
+  `wglCreateContext` works (GL 4.6.0). The driver route is exhausted:
+  621.14 is the newest graphics-driver component for this platform.
+
+**Implementation (option d):**
+- **Detection** — one-shot FB0 surface-scale probe at engine init
+  (`MilkDropEngine.ProbeSurfaceScale`, after GL context creation, before
+  `projectm_create`): 4× fixed-function warmup (clear + quadrant quads +
+  read + swap — required for raster writes to be readable on the defective
+  surface, probe-harness cell matrix) → full-frame known-colour
+  `glDrawPixels` → `wglSwapBuffers` → zeroed `glReadPixels` → row-coverage
+  analysis. Measured vertical ratio: **0.249–0.250 on this machine** (rows
+  0..79 of 321 / rows 0..172 of 692 — matches E0 exactly); a healthy driver
+  measures ≈1.0. Cost: **10–21 ms** measured on SPARX (five readbacks + one
+  analysis pass, one-shot at init — not per frame). The single probe swap
+  targets the hidden off-screen window; verified not to disturb projectM's
+  subsequent rendering. The pre-init dummy cycle keeps the probe disabled
+  (the proven ~400 ms absorption recipe is untouched).
+- **Decision logic** — pure, unit-testable (`RetroAmp.Core/MilkDropSurfaceProbe.cs`):
+  ratio ≤ 0.50 → **Defective** (latch); ≥ 0.85 → **Healthy** (continue);
+  between → **Ambiguous** (borderline: keep MILKDROP + log, the documented
+  behaviour). Failed/ambiguous measurement (GL error, exception, no readable
+  rows, non-bottom-anchored coverage, degenerate size) → **never latch** —
+  a false latch would lose the feature on healthy drivers (task §4.1(e)).
+  Diag detail strings are culture-invariant.
+- **Fallback** — reuses the WP B fault-isolation latch: the engine `Fail()`s
+  with the measured diag entry → `MilkDropVisual` surfaces
+  `GpuUnavailableException` → `VisualizerPanel._gpuFailed` latches the panel
+  to **Iris for the session**; the persisted `VisMode` stays MILKDROP
+  (auto-upgrade: a driver fix or compatible machine restores full-frame
+  MILKDROP with no user action). Playback untouched; MILKDROP stays in the
+  mode list and stays selected; no new UI.
+- **Tests** — `MilkDropSurfaceProbeTest` (+15): 1:1 → no latch; 1/4 → latch;
+  0.50 inclusive → latch; 0.85 inclusive → healthy; borderline → keep;
+  no-readable-rows / not-bottom-anchored / measurement-failure / degenerate
+  → no latch; diag-evidence content; coverage mechanics (per-channel
+  tolerance, alpha ignored, half-width row rule).
+
+**Verification (2026-12-26):**
+- Build 0 errors / 0 warnings; suite **109/109** (Core 99 = 84 baseline +
+  15 new; Audio 10).
+- Engine harness (scratch, outside repo): **16/16 checks** — probe-enabled
+  engine fails at 624×321 (rows 0..79, ratio 0.249) and 596×692 (rows
+  0..172, ratio 0.250); visual latch path throws `GpuUnavailableException`;
+  probe-disabled engine unchanged (ready + frames + band luma diag — the
+  probe detects, it does not alter rendering); fault-isolation re-test
+  (probe off + corrupt pool → classic reason → latch — the probe does not
+  hijack the fault path).
+- Live app smoke (published win-arm64 build, owner state, unattended):
+  MILKDROP auto-starts from the persisted `VisMode=4` → probe latches with
+  the measured diag entry (`FB0 surface defect detected: readable coverage
+  GL rows 0..172 of 692 (vertical ratio 0.250; inferred FB0 ~149x173 vs
+  window 596x692, uniform-scale model per fix-round E0) — latching to Iris
+  for this session; MILKDROP preserved for compatible drivers`) +
+  `GPU visualisation failed, falling back to IRIS: GpuUnavailableException`;
+  playback `state=Playing` (real MP3, read-only); AURORA + SPEKTRUM
+  spot-checks clean (playback OK, no diag errors); graceful close (WM_CLOSE)
+  on every run; `VisMode` stays 4 across the MILKDROP session; owner state
+  files restored byte-identical (SHA256-verified); no process left.
+- **Compatible-driver path: implemented but untested on hardware** — no
+  compatible ARM64 GL driver exists on this machine; unit tests + code
+  review are the evidence (ratio 1:1 → `Healthy` → the engine proceeds
+  exactly as before the probe existed). The owner's visual acceptance on a
+  compatible machine (or after a driver fix) is the final gate.

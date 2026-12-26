@@ -144,6 +144,24 @@ internal static class ProjectM
     [DllImport("opengl32.dll")] public static extern IntPtr glGetString(uint name);
     [DllImport("opengl32.dll")] public static extern IntPtr wglGetProcAddress(string name);
 
+    // ---------- GL 1.1 / WGL surface-probe entries (WP D option d) ----------
+    // Used by MilkDropEngine.ProbeSurfaceScale (FB0 surface-scale measurement). Same
+    // direct-import pattern as above; the whole recipe was verified on the target ICD
+    // 2026-12-26 (probe harness: scratch fb0-probe/fb0-probe2 — cell matrix A-N).
+    [DllImport("opengl32.dll")] public static extern void glFlush();
+    [DllImport("opengl32.dll")] public static extern void glDrawPixels(int width, int height, int format, int type, IntPtr pixels);
+    [DllImport("opengl32.dll")] public static extern void glRasterPos2f(float x, float y);
+    [DllImport("opengl32.dll")] public static extern void glMatrixMode(int mode);
+    [DllImport("opengl32.dll")] public static extern void glLoadIdentity();
+    [DllImport("opengl32.dll")] public static extern void glOrtho(double l, double r, double b, double t, double n, double f);
+    [DllImport("opengl32.dll")] public static extern void glBegin(int mode);
+    [DllImport("opengl32.dll")] public static extern void glEnd();
+    [DllImport("opengl32.dll")] public static extern void glColor3f(float r, float g, float b);
+    [DllImport("opengl32.dll")] public static extern void glVertex2f(float x, float y);
+    [DllImport("opengl32.dll")] public static extern bool wglSwapBuffers(IntPtr hdc);
+
+    public const int GL_QUADS = 0x0007, GL_PROJECTION = 0x1701, GL_MODELVIEW = 0x1700;
+
     // GL 1.1 texture functions — direct opengl32 imports: this ICD's wglGetProcAddress does
     // not resolve GL 1.1 entries (observed for glGetString — WP D triage), direct imports do.
     [DllImport("opengl32.dll")] public static extern void glGenTextures(int n, uint[] textures);

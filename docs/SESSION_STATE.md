@@ -1,6 +1,6 @@
 # RetroAmp Windows — Session State (M2)
 
-**Updated:** 2026-12-26 (Europe/Oslo) · **Session:** M3 — WP D (MilkDrop Heritage) VERIFIED; M2 header below is historical
+**Updated:** 2026-12-26 (Europe/Oslo) · **Session:** M3 — WP D (MilkDrop Heritage) VERIFIED; WP D option (d) FB0-detection + Iris fallback VERIFIED; M2 header below is historical
 **Git HEAD:** ef52cc9 (master) — M2 committed locally (no push / no tag / no PR)
 **Accepted M1 baseline:** source `79ffd94` (fix `229f666`) · published `publish/RetroAmp` (12:41 build)
 **M2 delivery:** source `ef52cc9` · published `publish/RetroAmp` (win-arm64 self-contained M2 build, ARM64 PE32+)
@@ -112,11 +112,30 @@ renaissance. Authoritative continuation record: `docs/M3_EXECUTION.md`.
   selection with engine write-back), fault isolation latching to Iris.
   Suite 94/94; headless engine harness all-pass (real content, audio
   coupling 1.54×); live smoke: auto-rotation cycled at 30 s cadence, owner
-  state restored byte-identical. One machine-specific limitation documented
-  (ARM64 NVIDIA driver allocates the GL surface at ~1/4 scale — content
-  confined to the bottom quarter band on this machine; predates the PoC;
-  root-cause record + owner options in `docs/M3_EXECUTION.md` §WP D).
-- Next: owner review/acceptance of WP D; WP E/F (RetroAmp Originals) per
+  state restored byte-identical. The machine-specific ARM64 surface defect
+  (driver allocates the GL surface at ~1/4 scale) was root-caused by the
+  fix round `t_fcf6b632` (E0–E4 — unfixable in code; driver route
+  exhausted) and resolved by owner decision.
+- **WP D option (d) — FB0-defect detection + Iris fallback — VERIFIED
+  (2026-12-26, task `t_152ce6ed`)**: owner rejected the quarter band and
+  chose detection + graceful fallback («D og research»). One-shot
+  surface-scale probe at MILKDROP engine init (warmup + known-colour
+  drawPixels + readback row-coverage; 10–21 ms) measures the FB0 defect
+  (0.249–0.250 on this machine, ≈1.0 on healthy drivers); pure decision
+  logic in `RetroAmp.Core/MilkDropSurfaceProbe.cs` (≤0.50 latch / ≥0.85
+  healthy / borderline + any ambiguity → keep MILKDROP and log — never
+  latch on a false positive). Defective → engine fails with the measured
+  diag entry → panel latches to Iris for the session; persisted `VisMode`
+  stays MILKDROP (auto-upgrade on a driver fix / compatible machine).
+  Suite 109/109 (+15 probe tests); engine harness 16/16 (incl. fault-
+  isolation re-test); live smoke: probe latches with measured diag,
+  playback + AURORA/SPEKTRUM unaffected, graceful close, owner state
+  byte-identical. Compatible-driver full-frame path: implemented but
+  untestable on this machine (unit tests + code review; owner acceptance
+  is the final gate). Full record: `docs/M3_EXECUTION.md` §WP D.
+- Next: owner review/acceptance of WP D + option (d); research track
+  (separate task, @researcher: newer projectM with FBO API / alternative
+  ICD) may propose a better route later; WP E/F (RetroAmp Originals) per
   the mission plan.
 
 ## Notes
