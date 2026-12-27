@@ -1,7 +1,7 @@
 # RetroAmp Windows — Session State (M2)
 
-**Updated:** 2026-12-26 (Europe/Oslo) · **Session:** M3 — WP F (Crystal Nexus flagship original visualization) VERIFIED; WP D (MilkDrop Heritage) + option (d) VERIFIED; M2 header below is historical
-**Git HEAD:** ef52cc9 (master) — M2 committed locally (no push / no tag / no PR)
+**Updated:** 2026-12-27 (Europe/Oslo) · **Session:** M3 — WP G (Liquid Chromium + Event Horizon + Infinite Architecture — three additional originals) VERIFIED; WP F (Crystal Nexus) + WP D (MilkDrop Heritage) + option (d) VERIFIED; M2 header below is historical
+**Git HEAD:** ca524e9 (master) — WP G committed locally (no push / no tag / no PR); the docs commit follows
 **Accepted M1 baseline:** source `79ffd94` (fix `229f666`) · published `publish/RetroAmp` (12:41 build)
 **M2 delivery:** source `ef52cc9` · published `publish/RetroAmp` (win-arm64 self-contained M2 build, ARM64 PE32+)
 
@@ -153,12 +153,42 @@ renaissance. Authoritative continuation record: `docs/M3_EXECUTION.md`.
   owner state restored byte-identical. AURORA / MILKDROP / option-(d) latch
   unaffected. Owner visual acceptance («is it the coolest?») is the final
   gate. Full record: `docs/M3_EXECUTION.md` §WP F.
-- Next: owner visual acceptance of WP F (Crystal Nexus) — the «is it the
-  coolest?» gate is his; WP E (RetroAmp Originals rendering architecture)
-  and the WP G originals (Liquid Chromium, Event Horizon, Infinite
-  Architecture) per the mission plan. The Heritage track (MilkDrop/projectM)
-  is PARKED per owner decision 2026-12-26 — WP D + option (d) stay verified,
-  no further work.
+- **WP G (three additional originals — Liquid Chromium, Event Horizon,
+  Infinite Architecture) — VERIFIED (2026-12-27)**: the
+  three remaining RetroAmp Originals, each a genuinely distinct premium
+  cinematic visualization on the proven D3D11/Veldrid offscreen path (WP F
+  precedent — bypasses the WGL/FB0 defect), appended as mode indices 6/7/8
+  so every persisted `VisMode` keeps its meaning. **Liquid Chromium** (6):
+  raymarched fluid-metallic sculpture, chrome shading from a designed studio
+  environment (horizon line + softbox windows + LED detail), three looks
+  (liquid chrome / mercury bloom / obsidian tide); bass-driven swell, mid
+  ripple, treble glints. **Event Horizon** (7): volume-marched gravitational
+  accretion vortex — Keplerian spiral arms swept by the bass, event-horizon
+  capture + screen-space photon ring, Doppler beaming, blue-white emission,
+  soft star field, three looks (event horizon / deep field / accretion
+  storm). **Infinite Architecture** (8): raymarched endless ribbed corridor
+  of glass and metal with luminous edges + seams, music-bent «impossible
+  space» curve, camera flight into vanishing-point glow, three looks
+  (infinite architecture / glass cathedral / monolith drive). Shared pure
+  Core infrastructure (`VisSpectrum`, `VariantPoolBase<T>`, `OriginalsProbe`
+  harness); preset navigation + persistence reused unchanged; per-mode fault
+  isolation preserved. Suite 127/127 → **184/184** (+57); probe: all nine
+  looks **full-frame PASS** (bbox 1.000×1.000, grid 1.000, edges lit), 19
+  beats, audio-vs-silent coupling 2.48× / 3.65× / 2.56× (WP D precedent
+  1.54×), panel frame cost 1.78–3.26 ms (60 FPS budget); live smoke per new
+  mode (VisMode 6/7/8): GPU backend ready, playback uninterrupted, graceful
+  close, zero fault-latches, owner state restored byte-identical (SHA256
+  `ed266c8c…` / `84df88ed…`). Visual QC locked at stylized-premium
+  acceptability (mission allows approximations); owner visual acceptance
+  («is it the coolest?») is the final gate. Commits `527e708` + `ca524e9`.
+  Full record: `docs/M3_EXECUTION.md` §WP G.
+- Next: owner visual acceptance of WP G (the three new originals) — the
+  «is it the coolest?» gate is his. Remaining mission work packages: WP H
+  (Retro Classics), WP I (Visualization Studio), WP K (performance campaign)
+  per the mission plan; WP E (Originals rendering architecture) is satisfied
+  by the WP B host + WP F/WP G engines. The Heritage track (MilkDrop/
+  projectM) is PARKED per owner decision 2026-12-26 — WP D + option (d) stay
+  verified, no further work.
 
 ## Notes
 - Do NOT modify the owner's music files; test audio lives in `%TEMP%\retroamp-test-audio`.

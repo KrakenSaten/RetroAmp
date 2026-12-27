@@ -391,8 +391,32 @@ Owner mission: M2.1 playback corrections + M3 visualization renaissance. Details
   → GPU backend ready, zero errors/latch, owner state byte-identical. AURORA/MILKDROP/
   (d)-latch unchanged. Owner visual acceptance is the final gate. Full record:
   `docs/M3_EXECUTION.md` §WP F.
-- Next: owner visual acceptance of WP F (Crystal Nexus) — the «is it the coolest?» gate
-  is his; WP E (RetroAmp Originals rendering architecture) + the WP G originals per the
-  mission plan. The Heritage track (MilkDrop/projectM) is PARKED per owner decision
-  2026-12-26 — WP D + option (d) stay verified, no further work.
+- WP G (three additional originals — Liquid Chromium, Event Horizon, Infinite
+  Architecture) — VERIFIED, 2026-12-27: the three
+  remaining RetroAmp Originals on the proven D3D11/Veldrid offscreen path
+  (WP F precedent), appended as mode indices 6/7/8 so every persisted
+  `VisMode` keeps its meaning. Liquid Chromium (6): raymarched fluid-metallic
+  sculpture, designed-studio chrome environment, three looks (liquid chrome /
+  mercury bloom / obsidian tide). Event Horizon (7): volume-marched
+  gravitational accretion vortex (Keplerian spiral arms + event-horizon
+  capture + photon ring + Doppler beaming), three looks (event horizon / deep
+  field / accretion storm). Infinite Architecture (8): raymarched endless
+  ribbed corridor of glass and metal, luminous edges + seams, music-bent
+  «impossible space», three looks (infinite architecture / glass cathedral /
+  monolith drive). Shared pure Core infrastructure (`VisSpectrum`,
+  `VariantPoolBase<T>`) + `probes/OriginalsProbe` harness; preset navigation
+  + persistence reused unchanged. Suite 127/127 → 184/184 (+57); probe: all
+  nine looks full-frame PASS (bbox 1.000×1.000, grid 1.000, edges lit), 19
+  beats, coupling 2.48× / 3.65× / 2.56× (WP D precedent 1.54×), panel frame
+  cost 1.78–3.26 ms (60 FPS budget); live smoke per new mode: GPU backend
+  ready, playback uninterrupted, graceful close, zero fault-latches, owner
+  state byte-identical. Visual QC locked at stylized-premium acceptability;
+  owner visual acceptance is the final gate. Commits `527e708` + `ca524e9`.
+  Full record: `docs/M3_EXECUTION.md` §WP G.
+- Next: owner visual acceptance of WP G (the three new originals) — the
+  «is it the coolest?» gate is his. Remaining mission work packages: WP H
+  (Retro Classics), WP I (Visualization Studio), WP K (performance campaign)
+  per the mission plan. The Heritage track (MilkDrop/projectM) is PARKED per
+  owner decision 2026-12-26 — WP D + option (d) stay verified, no further
+  work.
 

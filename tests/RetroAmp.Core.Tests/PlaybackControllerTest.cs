@@ -106,6 +106,9 @@ public class PlaybackControllerTest : IDisposable
 
         _engine.AddPaths(new[] { a, b }, PlaybackController.AddMode.IfStopped);
         WaitUntil(() => _engine.State.Tracks.Count == 2);
+        // AppendAndMaybePlay commits the track list before Play(first) flips the play state (the
+        // auto-play runs on the add task); wait for the transition instead of racing it.
+        WaitUntil(() => _engine.State.PlayState == PlayState.Playing);
 
         Assert.Equal(PlayState.Playing, _engine.State.PlayState);
         Assert.Equal(0, _engine.State.Current);

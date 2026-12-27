@@ -31,6 +31,17 @@ public sealed class VisualizationRegistry
         // built-in variant pool). Appended last so every previously persisted VisMode keeps its
         // meaning (registry order == Strings.VisModes order; a test asserts it).
         list.Add(new CrystalNexusVisual());
+        // WP G: Liquid Chromium — reflective fluid-metallic sculpture (D3D11/Veldrid offscreen,
+        // built-in variant pool). Appended last for the same reason.
+        list.Add(new LiquidChromiumVisual());
+
+        // WP G: Event Horizon (mode index 7 — appended last; persisted VisMode values 0-6 keep
+        // their meanings). Built-in variant pool; GPU path with per-mode fault isolation.
+        list.Add(new EventHorizonVisual());
+
+        // WP G: Infinite Architecture (mode index 8 — appended last; persisted VisMode values
+        // 0-7 keep their meanings). Built-in variant pool; GPU path with per-mode isolation.
+        list.Add(new InfiniteArchitectureVisual());
         return new VisualizationRegistry(list);
     }
 

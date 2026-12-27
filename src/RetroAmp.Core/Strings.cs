@@ -72,10 +72,11 @@ public static class Strings
     /// Visualisation modes. Indices are persisted (VisMode) and must match VisualizationRegistry
     /// order. Index 3 is RetroAmp's first GPU original (Aurora, WP B); index 4 is MilkDrop
     /// Heritage via the native libprojectM engine (WP D); index 5 is Crystal Nexus, RetroAmp's
-    /// flagship original (WP F — appended last, see <see cref="Settings.VisModeCrystalNexus"/>).
+    /// flagship original (WP F — appended last, see <see cref="Settings.VisModeCrystalNexus"/>);
+    /// indices 6-8 are the WP G originals (Liquid Chromium, Event Horizon, Infinite Architecture).
     /// Every mode is appended last so previously persisted VisMode values keep their meaning.
     /// </summary>
-    public static readonly string[] VisModes = { "SPEKTRUM", "OSCILLOSKOP", "IRIS", "AURORA", "MILKDROP", "CRYSTAL NEXUS" };
+    public static readonly string[] VisModes = { "SPEKTRUM", "OSCILLOSKOP", "IRIS", "AURORA", "MILKDROP", "CRYSTAL NEXUS", "LIQUID CHROMIUM", "EVENT HORIZON", "INFINITE ARCHITECTURE" };
     public const string VisNoSignal = "INGEN SIGNALDATA";
     public const string CdVisMode = "Bytt visualisering";
 
