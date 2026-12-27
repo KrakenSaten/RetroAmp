@@ -43,6 +43,8 @@ internal static class Program
                 LiquidChromiumVariantPool.BuiltIn.Select(v => v.Name).ToArray()),
             new("EVENT HORIZON", "event-horizon", () => new EventHorizonVisual(),
                 EventHorizonVariantPool.BuiltIn.Select(v => v.Name).ToArray()),
+            new("INFINITE ARCHITECTURE", "infinite-architecture", () => new InfiniteArchitectureVisual(),
+                InfiniteArchitectureVariantPool.BuiltIn.Select(v => v.Name).ToArray()),
         };
 
         Console.WriteLine($"Originals probe (WP G) — {W}x{H}, {Frames} frames/variant, out={outDir}");

@@ -38,6 +38,10 @@ public sealed class VisualizationRegistry
         // WP G: Event Horizon (mode index 7 — appended last; persisted VisMode values 0-6 keep
         // their meanings). Built-in variant pool; GPU path with per-mode fault isolation.
         list.Add(new EventHorizonVisual());
+
+        // WP G: Infinite Architecture (mode index 8 — appended last; persisted VisMode values
+        // 0-7 keep their meanings). Built-in variant pool; GPU path with per-mode isolation.
+        list.Add(new InfiniteArchitectureVisual());
         return new VisualizationRegistry(list);
     }
 

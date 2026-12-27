@@ -120,16 +120,18 @@ public class PlaylistStoreTest : IDisposable
         // The persisted VisMode index space and the display labels must stay in sync —
         // VisualizationRegistry (App layer) is built in the same order.
         Assert.Equal(Strings.VisModes.Length, Settings.VisModeCount);
-        Assert.Equal(8, Settings.VisModeCount); // 3 classics + AURORA (WP B) + MILKDROP (WP D) + CRYSTAL NEXUS (WP F) + LIQUID CHROMIUM + EVENT HORIZON (WP G)
+        Assert.Equal(9, Settings.VisModeCount); // 3 classics + AURORA (WP B) + MILKDROP (WP D) + CRYSTAL NEXUS (WP F) + LIQUID CHROMIUM + EVENT HORIZON + INFINITE ARCHITECTURE (WP G)
         // Modes are appended last so every previously persisted VisMode keeps its meaning.
         Assert.Equal("MILKDROP", Strings.VisModes[Settings.VisModeMilkDrop]);
         Assert.Equal("CRYSTAL NEXUS", Strings.VisModes[Settings.VisModeCrystalNexus]);
         Assert.Equal("LIQUID CHROMIUM", Strings.VisModes[Settings.VisModeLiquidChromium]);
         Assert.Equal("EVENT HORIZON", Strings.VisModes[Settings.VisModeEventHorizon]);
-        Assert.Equal(Settings.VisModeEventHorizon, Strings.VisModes.Length - 1);
+        Assert.Equal("INFINITE ARCHITECTURE", Strings.VisModes[Settings.VisModeInfiniteArchitecture]);
+        Assert.Equal(Settings.VisModeInfiniteArchitecture, Strings.VisModes.Length - 1);
         Assert.True(Settings.VisModeMilkDrop < Settings.VisModeCrystalNexus);
         Assert.True(Settings.VisModeCrystalNexus < Settings.VisModeLiquidChromium);
         Assert.True(Settings.VisModeLiquidChromium < Settings.VisModeEventHorizon);
+        Assert.True(Settings.VisModeEventHorizon < Settings.VisModeInfiniteArchitecture);
     }
 
     [Fact]
@@ -140,6 +142,7 @@ public class PlaylistStoreTest : IDisposable
         Assert.True(Settings.IsPresetMode(Settings.VisModeCrystalNexus));
         Assert.True(Settings.IsPresetMode(Settings.VisModeLiquidChromium));
         Assert.True(Settings.IsPresetMode(Settings.VisModeEventHorizon));
+        Assert.True(Settings.IsPresetMode(Settings.VisModeInfiniteArchitecture));
         Assert.False(Settings.IsPresetMode(0)); // spectrum
         Assert.False(Settings.IsPresetMode(3)); // aurora
         Assert.False(Settings.IsPresetMode(-1));
