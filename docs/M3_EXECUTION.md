@@ -30,7 +30,7 @@ complete visualization management, native ARM64, offline operation.
 | D | MilkDrop Heritage (engine evaluation + presets) | P1 | **VERIFIED (2026-12-26)** |
 | E | RetroAmp Originals rendering architecture | P2 | PENDING |
 | F | Crystal Nexus (flagship original visualization) | P2 | **VERIFIED (2026-12-26)** |
-| G | Additional originals (Liquid Chromium, Event Horizon, Infinite Architecture) | P3 | PENDING |
+| G | Additional originals (Liquid Chromium, Event Horizon, Infinite Architecture) | P3 | **VERIFIED (2026-12-27)** |
 | H | Retro Classics (spectrum, oscilloscope, VU, waterfall) | P3 | PENDING |
 | I | Visualization Studio (library, embedded/expanded/immersive, Auto DJ) | P3 | PENDING |
 | J | Historical visualization investigation (time-boxed) | P4 | PENDING |
@@ -799,3 +799,170 @@ the transient ComfyUI output).
 - `probes/CrystalNexusProbe` builds on demand (not part of `RetroAmp.sln`),
   following the `probes/AudioProbe` pattern.
 - Concept frames archived downscaled (900×508) to keep the repo light.
+
+### WP G — Liquid Chromium + Event Horizon + Infinite Architecture (VERIFIED 2026-12-27, task `t_f243f18a`)
+
+**Status: VERIFIED — implemented and committed on `master`** (code: `527e708`
+Liquid Chromium + Event Horizon, `ca524e9` Infinite Architecture; docs commit
+follows). The three remaining **RetroAmp Originals**, each a genuinely distinct
+premium cinematic visualization on the proven D3D11/Veldrid offscreen path
+(WP F Crystal Nexus precedent — bypasses the WGL/FB0 defect that blocks
+MilkDrop on this machine), appended as mode indices 6/7/8 so every persisted
+`VisMode` keeps its meaning. Owner visual acceptance («is it the coolest?»)
+is the final gate and stays with him; the technical evidence is below.
+
+**Shared WP G infrastructure (new, pure Core, unit-tested):**
+- `VisSpectrum` — band maths shared by the three visuals (14 bass / 20 treble /
+  30 mid / 16 shader bands), mid-band envelope, and a zero-allocation
+  `Span`-based 64→16 downsample for the render hot path. Crystal Nexus keeps
+  its own verified helpers (untouched).
+- `VariantPoolBase<T>` — the WP F pool semantics (30 s auto-rotation cadence,
+  wrap both directions, large-delta wrap, absolute-select wrap, deterministic
+  random, `PushState` idempotence, manual change resets the rotation clock)
+  as a generic base for the three new pools. The Crystal Nexus pool itself is
+  byte-for-byte unchanged to protect the verified WP F path.
+- `probes/OriginalsProbe` — one shared probe harness for all three visuals:
+  full-frame metrics (bounding box, 4×4 grid, lit fraction, edge margins),
+  beat count over the synthetic 120-BPM track (identical tap to WP F), the
+  audio-vs-silent coupling ratio, and per-frame render+readback cost at probe
+  (960×540) and panel (720×900) sizes; JSON report + PNG capture. Builds on
+  demand (not part of `RetroAmp.sln`), following the `CrystalNexusProbe`
+  pattern.
+
+**What was implemented (per visualization):**
+
+- **LIQUID CHROMIUM (index 6)** — «a reflective, fluid metallic sculpture.
+  Organic deformation. Silver and deep-blue palette.» Raymarched metaball +
+  fbm-displacement field with chrome shading from a **designed studio
+  environment** (sharp horizon line + rectangular softbox windows + fine
+  LED-scale detail — multi-scale reflection structure is what reads as
+  mirror; a smooth gradient dome reads matte), filmic exposure tone map,
+  temporal dither. Shading normals come from the undisplaced field (sculpture
+  variants) or the displaced field (tide — its waves are the surface detail).
+  Three built-in looks: «liquid chrome» (signature: dark sculpture, silver +
+  deep blue), «mercury bloom» (anchor sphere + six close-orbiting droplets),
+  «obsidian tide» (wide dark-metal mound field). Audio mapping: bass drives
+  the primary swell (`DriveTarget` bass weight 0.5 — a primary motion),
+  midrange articulates surface ripple, treble sharpens specular glints; the
+  drive follower's release keeps energetic passages smooth (no uncontrolled
+  flashing).
+- **EVENT HORIZON (index 7)** — «a deep-space-inspired audiovisual
+  environment. Three-dimensional particle fields. Gravitational movement.
+  Central vortex. Strong spatial depth. Blue-white lighting.»
+  Volume-marched gravitational accretion vortex: Keplerian differential
+  rotation, logarithmic spiral arms swept inward by the bass (with silence
+  the vortex nearly stands still — a wide, measurable audio range), analytic
+  ray–sphere event-horizon capture (sharp black shadow) + a screen-space
+  photon ring that is **not** density-gated (a lensing phenomenon, visible
+  even where the disk is thin), stylized Doppler beaming asymmetry, a wide
+  white-hot inner zone cooling to deep blue, soft round noise stars + faint
+  nebula, and a beat light-pulse travelling down the disk. Three built-in
+  looks: «event horizon» (signature), «deep field» (pulled back over a wide
+  star field), «accretion storm» (bright turbulent disk). Audio mapping:
+  bass → infall (0.30–1.30), mid → turbulence (0.15–1.00), treble → glints,
+  level + beat kick → a bounded energy pulse (a controlled heartbeat, never
+  a strobe). The «particle fields» are the volumetric dust-glint system +
+  star field — designed, depth-carrying, not cheap star particles.
+- **INFINITE ARCHITECTURE (index 8)** — «an evolving abstract architectural
+  environment. Endless geometric structures. Glass and metal. Luminous
+  edges. Strong perspective. Camera movement through impossible spaces.»
+  Raymarched endless corridor: repeating ribbed modules (protruding
+  rectangular-ring frames), glass panels between the frames (dark tint +
+  fresnel + accent reflection), metal shell reflecting the corridor's own
+  lights as environment bands, luminous edges (rib inner-edge strips +
+  junction lines + a beat light pulse travelling down the corridor),
+  luminous panel seams (normal-aware — walls get horizontal seams too),
+  per-module edge rhythm (hash variation — the corridor is not a uniform
+  zoom loop), a gentle corridor-curve domain warp («impossible space»,
+  music-driven), and a camera flight (constant graceful dolly + bounded beat
+  push + sway/bob/roll) through space that dissolves into vanishing-point
+  glow («endless»). Three built-in looks: «infinite architecture» (signature:
+  cyan-white corridor), «glass cathedral» (amber-lit tall vertical space),
+  «monolith drive» (fast pass between massive close slabs). Audio mapping:
+  bass → dolly multiplier + rib breath (the corridor tightens with the low
+  end), mid → corridor twist/curve, treble → luminous-edge power, beat →
+  light pulse + camera push.
+
+**Mode wiring (house pattern, WP F precedent):** indices appended last (6/7/8);
+`Strings.VisModes` 9 entries; `Settings.VisModeCount` 9 +
+`VisModeLiquidChromium`/`VisModeEventHorizon`/`VisModeInfiniteArchitecture`
+constants + `IsPresetMode` extended; registry order == `VisModes` order
+(test-asserted). Variant navigation (`[` / `]` / `R` / AUTO) and persistence
+(`VisPreset` / `VisAuto`) reused unchanged — no second persistence scheme, no
+host changes beyond the gating + appended registry entries. Per-mode fault
+isolation (3c26404) preserved: a failure in one new mode latches only that
+mode to Iris; playback is never affected.
+
+**Verification (2026-12-27):**
+- Baseline (measured before changes): HEAD `3c26404`, suite **127/127**.
+  Final: suite **184/184** (Core 172 + Audio 12; +57 net new — `VisSpectrum`
+  + the three per-visual suites + `PlaylistStoreTest` updates). Build
+  0 errors / 0 warnings (pinned SDK 10.0.405).
+- **Full-frame evidence (acceptance §8.2):** `OriginalsProbe` renders all
+  nine built-in looks at 960×540, 200 frames each — **FULL-FRAME VERDICT:
+  PASS** on every variant (bounding box 1.000×1.000, 4×4 grid lit 1.000, all
+  edge margins lit; mean luminance 6.8–40.7/255 across looks — deep-space
+  looks are intentionally dark but span the frame).
+- **Audio reactivity (acceptance §8.3):** 19 beats detected over the
+  synthetic track (WP F parity); audio-vs-silent coupling ratios — Liquid
+  Chromium **2.48×**, Event Horizon **3.65×**, Infinite Architecture
+  **2.56×** (WP D precedent 1.54×). Envelopes over the track: bass
+  0.33–0.80, level 0.04–0.55, treble 0.08–0.31, mid 0.22–0.49.
+- **Frame cost (acceptance §5):** panel size 720×900 — Liquid Chromium mean
+  3.13 ms, Event Horizon 3.26 ms, Infinite Architecture 1.78 ms (max ≤ 12.1
+  ms) — all inside the 60 FPS budget (16.7 ms) with the readback/blit path.
+  Render loops are allocation-free (uniforms + band downsample into
+  pre-allocated buffers).
+- **Visual QC (captured frames, `docs/screenshots/m3/liquid-chromium-*.png`,
+  `event-horizon-*.png`, `infinite-architecture-*.png`):** iterative review
+  of the actual rendered output with refinement rounds (mission rule). Liquid
+  Chromium locked at stylized-premium acceptability: signature 8/10, obsidian
+  tide 7/10, mercury bloom 5/10 (droplets reflect a near-constant environment
+  region — accepted as stylization). Event Horizon: «acceptable as a
+  stylized premium deep-space visualization» (spiral structure 7/10, hot
+  inner disk 8/10, Doppler asymmetry 6/10). Infinite Architecture: signature
+  7/10 («reads as constructed space»), glass cathedral 7/10 («polished,
+  high-end»), monolith drive 6/10 and clearly distinct. The nine looks are
+  visibly distinct from each other and from AURORA / CRYSTAL NEXUS (subject,
+  palette and motion language all differ; no rainbow cycling anywhere).
+- **Live smoke (acceptance §8.6, 2026-12-27 11:18–11:21 Oslo):** published
+  win-arm64 self-contained to `publish/wp-g-smoke` (alternate dir); launched
+  once per new mode (VisMode 6/7/8) with a command-line test track — each
+  run: `Main entry → framework initialized → GPU backend ready (D3D11
+  warm-up) → Open ok; player state=Playing → classic desktop lifetime
+  exited` (graceful close), **zero new errors or fault-latches** (the only
+  `failed` entries in the diag history are the documented MILKDROP FB0
+  defect from prior sessions), ~210–212 MB working set, playback
+  uninterrupted. Owner state files restored byte-identical (SHA256-verified:
+  settings `ed266c8c…`, playlist `84df88ed…`); no process left.
+- **Regression:** the six pre-existing modes untouched (registry appends
+  only); AURORA / CRYSTAL NEXUS share `GpuBackend` unchanged; MILKDROP +
+  option-(d) latch unchanged; the persisted `VisMode` 0–5 semantics preserved
+  (test-asserted). One pre-existing test-side race fixed:
+  `AddPathsAppendsAndPlaysFirstWhenStopped` asserted `Playing` immediately
+  after the track count converged, racing the async playback start — verified
+  pre-existing at baseline `3c26404` in a throwaway worktree (failed 3/4),
+  fixed by waiting for the state transition. A rare `AtomicWrite` MoveFile
+  conflict (~1-in-4) was observed between two controller test instances
+  sharing one store directory (same `.tmp` path) — a test-infrastructure
+  race, not a single-instance product defect; the product persistence code
+  was deliberately left untouched.
+
+**Deviations / limitations:**
+- Desktop interactive input is unavailable (unattended single-query mode) —
+  the probe harness + captured frames + diag log are the documented
+  substitute (WP D/F precedent). The live runs verified launch / integration /
+  persistence per mode, not click-through. Interactive paths **not** covered
+  by headless verification (named explicitly per acceptance §8.7): mode-button
+  clicks, deck vis-bar arrows, `[` / `]` / `R` / AUTO key handling in the
+  running GUI, window resize while a new visual runs, and expanded/compact
+  layouts. These flow through the WP F-verified host wiring (`IsPresetMode`
+  gating + `PlaybackController` preset methods, unit-tested) with the
+  registry/label additions only.
+- The visual-quality bar is stylized-premium acceptability (mission §4.3
+  allows convincing approximations; the looks are not path-traced
+  references). Known approximation limits: Event Horizon has no gravitational
+  lensing of background stars (screen-space ring approximation); Infinite
+  Architecture's large shell planes are smooth gradients without micro-texture.
+  The owner's visual/judgement acceptance is the final gate.
+- `probes/OriginalsProbe` builds on demand (not part of `RetroAmp.sln`).
