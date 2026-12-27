@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>RetroAmp.OriginalsProbe</AssemblyName>
+    <!-- GPU readback maps staged buffers into spans (mirrors the App visualization path). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WP G verification harness: exercises the REAL original visualizations (Liquid Chromium,
+         Event Horizon, Infinite Architecture) on the GpuBackend (D3D11) + shared Analyzer path
+         headlessly (no desktop input), the established probe pattern (probes/CrystalNexusProbe).
+         Built on demand — not part of RetroAmp.sln. -->
+    <ProjectReference Include="..\..\src\RetroAmp.App\RetroAmp.App.csproj" />
+  </ItemGroup>
+
+</Project>

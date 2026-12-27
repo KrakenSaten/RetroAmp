@@ -120,12 +120,16 @@ public class PlaylistStoreTest : IDisposable
         // The persisted VisMode index space and the display labels must stay in sync —
         // VisualizationRegistry (App layer) is built in the same order.
         Assert.Equal(Strings.VisModes.Length, Settings.VisModeCount);
-        Assert.Equal(6, Settings.VisModeCount); // 3 classics + AURORA (WP B) + MILKDROP (WP D) + CRYSTAL NEXUS (WP F)
+        Assert.Equal(8, Settings.VisModeCount); // 3 classics + AURORA (WP B) + MILKDROP (WP D) + CRYSTAL NEXUS (WP F) + LIQUID CHROMIUM + EVENT HORIZON (WP G)
         // Modes are appended last so every previously persisted VisMode keeps its meaning.
         Assert.Equal("MILKDROP", Strings.VisModes[Settings.VisModeMilkDrop]);
         Assert.Equal("CRYSTAL NEXUS", Strings.VisModes[Settings.VisModeCrystalNexus]);
-        Assert.Equal(Settings.VisModeCrystalNexus, Strings.VisModes.Length - 1);
+        Assert.Equal("LIQUID CHROMIUM", Strings.VisModes[Settings.VisModeLiquidChromium]);
+        Assert.Equal("EVENT HORIZON", Strings.VisModes[Settings.VisModeEventHorizon]);
+        Assert.Equal(Settings.VisModeEventHorizon, Strings.VisModes.Length - 1);
         Assert.True(Settings.VisModeMilkDrop < Settings.VisModeCrystalNexus);
+        Assert.True(Settings.VisModeCrystalNexus < Settings.VisModeLiquidChromium);
+        Assert.True(Settings.VisModeLiquidChromium < Settings.VisModeEventHorizon);
     }
 
     [Fact]
@@ -134,6 +138,8 @@ public class PlaylistStoreTest : IDisposable
         // [ / ] / R + AUTO + persisted selection apply to the preset/variant-carrying modes.
         Assert.True(Settings.IsPresetMode(Settings.VisModeMilkDrop));
         Assert.True(Settings.IsPresetMode(Settings.VisModeCrystalNexus));
+        Assert.True(Settings.IsPresetMode(Settings.VisModeLiquidChromium));
+        Assert.True(Settings.IsPresetMode(Settings.VisModeEventHorizon));
         Assert.False(Settings.IsPresetMode(0)); // spectrum
         Assert.False(Settings.IsPresetMode(3)); // aurora
         Assert.False(Settings.IsPresetMode(-1));
