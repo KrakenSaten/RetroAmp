@@ -780,10 +780,12 @@ public sealed class MilkDropEngine : IDisposable
         if (_readBuf != IntPtr.Zero && _frontW == w && _frontH == h) return;
         if (_readBuf != IntPtr.Zero) Marshal.FreeHGlobal(_readBuf);
         _readBuf = Marshal.AllocHGlobal(len);
-        _frontW = w;
-        _frontH = h;
         lock (_publishGate)
         {
+            // p6: publish the size and the buffer atomically — the UI side (CopyTo/Render) must
+            // never observe a new _frontW/_frontH paired with the old _front (one stale frame on resize).
+            _frontW = w;
+            _frontH = h;
             _front = new byte[len];
         }
         RecreateRenderFbo(); // the offscreen target must match the frame size (also on resize)

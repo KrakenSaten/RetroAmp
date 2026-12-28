@@ -72,8 +72,6 @@ public class RetroButton : Panel
         InvalidateVisual();
     }
 
-    private void AnimateGlow() => EnsureAnimator().Start();
-
     private DispatcherTimer EnsureAnimator()
     {
         if (_animator != null) return _animator;

@@ -253,7 +253,7 @@ public sealed class PlaylistView : Control
         double visibleH = inner.Bottom - listTop;
         int first = Math.Max(0, (int)(_scroll / RowHeight));
         int last = Math.Min(Count - 1, (int)((_scroll + visibleH) / RowHeight));
-        var queueById = State.Queue;
+        var queueById = State.Queue.ToList(); // p16: materialise once per frame, not per row
 
         for (int i = first; i <= last; i++)
         {
@@ -298,7 +298,7 @@ public sealed class PlaylistView : Control
             double textX = numX + 22 + 6;
             double rightPad = 8;
             double queueW = 0;
-            int queuePos = queueById.ToList().FindIndex(id => id == track.Id);
+            int queuePos = queueById.FindIndex(id => id == track.Id);
             string durText = track.DurationMs != null ? TrackInfo.FormatTime(track.DurationMs.Value) : "";
             double durW = durText.Length > 0 ? LcdDisplay.LcdText(durText, Dims.Mono, Dims.RowTextSize, RetroColors.LcdHint).Width + 8 : 0;
             if (queuePos >= 0) queueW = 26;

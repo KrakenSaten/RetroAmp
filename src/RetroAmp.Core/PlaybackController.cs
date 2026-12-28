@@ -39,6 +39,10 @@ public interface IMetadataReader
 /// <summary>
 /// The audio output device, implemented by the app layer (WASAPI via NAudio, with the gapless chain).
 /// All members are called from the UI thread except the events, which may fire on the output thread.
+/// Documented exception (p17): AddPaths/AddFolder dispatch to a thread-pool task, so the Open call
+/// they trigger runs off the UI thread. This is empirically safe (NAudio tolerates it and the
+/// owner-verified drag-and-drop flow passes), but it is a latent risk if NAudio's thread-safety
+/// assumptions ever change — in that case marshal Open to the UI thread rather than widening this.
 /// </summary>
 public interface IAudioOutput : IDisposable
 {

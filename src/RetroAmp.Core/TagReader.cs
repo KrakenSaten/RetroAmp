@@ -538,7 +538,10 @@ public static class TagReader
                         if (album == null) album = DecodeMp4Text(payload, encoding);
                         break;
                     case "covr":
-                        art ??= payload;
+                        // p11: cap the art like the ID3/FLAC paths — a covr payload can reach
+                        // MaxMetadataBytes (40 MB) and would otherwise be decoded as a one-shot
+                        // byte[] on the UI thread at track change.
+                        if (payload.Length <= MaxArtBytes) art ??= payload;
                         break;
                 }
             }
