@@ -203,6 +203,70 @@ public class PlaybackControllerTest : IDisposable
         Assert.Contains("KAN IKKE SPILLE AV", _engine.State.Message ?? "");
     }
 
+    // ---- M1 regression tests: the natural-end playback state machine (no real audio) ----
+    // M1's defect was that a naturally-ending track never advanced: WasapiOutput cleared its item
+    // before raising TrackEnded, so the engine's `State == Ended` guard could never be true and
+    // playback parked in Stopped. These three pin the engine-side contract for the audit's three
+    // scenarios — when the output reports a natural end (State==Ended + TrackEnded), playback
+    // advances / skips / loops instead of stopping. (The WasapiOutput `_ended` latch that makes
+    // State report Ended is device-level code covered by the PipelineTest gapless tests.)
+
+    [Fact]
+    public void UnplayableTrackMidPlaylistSkipsToNextPlayable()
+    {
+        // M1 scenario (a): an unplayable track mid-playlist must be skipped so playback continues
+        // with the next playable track instead of stopping. Models the predictor-failure path: the
+        // track that cannot play reports failure and the engine advances past it.
+        var paths = Enumerable.Range(1, 3).Select(i => MakeTrackFile($"{i}.mp3")).ToList();
+        _engine.AddPaths(paths, PlaybackController.AddMode.Never);
+        WaitUntil(() => _engine.State.Tracks.Count == 3);
+
+        _engine.Play(0);
+        _output.RaiseEnded();                        // track 1 ends naturally -> advance
+        WaitUntil(() => _engine.State.Current == 1); // now on track 2
+        _output.RaiseFailed();                       // track 2 is unplayable
+        WaitUntil(() => _engine.State.Current == 2); // skipped to track 3
+        Assert.Equal(PlayState.Playing, _engine.State.PlayState); // playback continues, not stopped
+    }
+
+    [Fact]
+    public void NaturalEndAutoAdvancesToNextTrack()
+    {
+        // M1 scenario (b): a track that ends on its own — which is what an unknown-duration track
+        // does in the gapless chain (no prefetch can be prepared, so it runs to its true end) —
+        // must auto-advance to the next track. Before the fix the dead State==Ended guard parked
+        // the engine in Stopped here.
+        var paths = Enumerable.Range(1, 3).Select(i => MakeTrackFile($"{i}.mp3")).ToList();
+        _engine.AddPaths(paths, PlaybackController.AddMode.Never);
+        WaitUntil(() => _engine.State.Tracks.Count == 3);
+
+        _engine.Play(0);
+        _output.RaiseEnded(); // track 1 reaches its natural end
+        WaitUntil(() => _engine.State.Current == 1);
+        Assert.Equal(PlayState.Playing, _engine.State.PlayState);
+        Assert.Equal(2, _output.OpenCount); // the next track was opened
+    }
+
+    [Fact]
+    public void SingleTrackWithRepeatLoopsInsteadOfStopping()
+    {
+        // M1 scenario (c): a single-track playlist with REPEAT must loop on natural end, not stop.
+        // The chain's self-exclusion guard means the track always ends naturally here, so this
+        // exercises exactly the TrackEnded -> advance path that was dead before the fix.
+        string a = MakeTrackFile("a.mp3");
+        _engine.AddPaths(new[] { a }, PlaybackController.AddMode.Never);
+        WaitUntil(() => _engine.State.Tracks.Count == 1);
+        _engine.ToggleRepeat();
+        _engine.Play(0);
+        WaitUntil(() => _engine.State.PlayState == PlayState.Playing);
+        int opens = _output.OpenCount;
+
+        _output.RaiseEnded(); // natural end with REPEAT on
+        WaitUntil(() => _output.OpenCount > opens); // re-opened (looped), not stopped
+        Assert.Equal(0, _engine.State.Current);
+        Assert.Equal(PlayState.Playing, _engine.State.PlayState);
+    }
+
     [Fact]
     public void MediaOpenedPicksUpDurationReportedByTheOutput()
     {
