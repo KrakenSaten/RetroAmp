@@ -5,8 +5,10 @@ namespace RetroAmp.Core;
 
 /// <summary>
 /// Player settings, ported from PlaylistStore.Settings in the Android reference.
-/// <see cref="VisMode"/> indexes the visualisation modes; the Windows build has no MilkDrop/projectM
-/// (native dependency), so modes are 0 = spectrum, 1 = oscilloscope, 2 = iris.
+/// <see cref="VisMode"/> indexes the visualisation modes; the authoritative ordered list is
+/// <see cref="Strings.VisModes"/> (kept in sync with VisualizationRegistry — a test asserts it).
+/// New modes are always appended last (see the VisMode* constants below), so every previously
+/// persisted VisMode value keeps its meaning.
 /// </summary>
 public sealed record Settings
 {
@@ -111,9 +113,11 @@ public sealed class PlaylistStore
             Directory.CreateDirectory(_dir);
             AtomicWrite(PlaylistPath, new UTF8Encoding(false).GetBytes(text));
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // Never crash the player over a failed save; the next save will retry.
+            // Never crash the player over a failed save; the next save will retry. p14: widened
+            // beyond IOException so a locked-down profile (UnauthorizedAccessException) cannot
+            // crash the exit path.
         }
     }
 
@@ -161,8 +165,9 @@ public sealed class PlaylistStore
             }, JsonOptions);
             AtomicWrite(SettingsPath, json);
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            // p14: widened beyond IOException (see SavePlaylist).
         }
     }
 
@@ -172,7 +177,14 @@ public sealed class PlaylistStore
     private static void AtomicWrite(string path, byte[] bytes)
     {
         string tmp = path + ".tmp";
-        File.WriteAllBytes(tmp, bytes);
+        // p14: flush to disk before the rename. File.WriteAllBytes leaves the data in the OS cache;
+        // a power loss between write and rename can leave a truncated/zero-length target that
+        // LoadState then discards as corrupt (graceful, but the playlist/settings are lost).
+        using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            fs.Write(bytes, 0, bytes.Length);
+            fs.Flush(flushToDisk: true);
+        }
         File.Move(tmp, path, overwrite: true);
     }
 

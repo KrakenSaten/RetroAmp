@@ -55,9 +55,33 @@ public static class M3u
         {
             long seconds = t.DurationMs.HasValue ? t.DurationMs.Value / 1000 : -1;
             sb.Append("#EXTINF:").Append(seconds).Append(',').Append(t.Title.Replace('\n', ' ')).Append('\n');
-            sb.Append(t.Location).Append('\n');
+            sb.Append(SanitizeLocation(t.Location)).Append('\n');
         }
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// p10: replaces C0 control characters (newline, carriage return, tab, …) with spaces. Newline
+    /// characters are legal in NTFS file names and would corrupt the line-based M3U format; titles
+    /// are already newline-flattened above, locations were written raw. Allocates only when needed.
+    /// </summary>
+    private static string SanitizeLocation(string location)
+    {
+        StringBuilder? sb = null;
+        for (int i = 0; i < location.Length; i++)
+        {
+            char c = location[i];
+            if (c < ' ')
+            {
+                sb ??= new StringBuilder(location.Length).Append(location, 0, i);
+                sb.Append(' ');
+            }
+            else
+            {
+                sb?.Append(c);
+            }
+        }
+        return sb?.ToString() ?? location;
     }
 
     /// <summary>True for non-file, non-content URLs (e.g. http:// radio streams).</summary>

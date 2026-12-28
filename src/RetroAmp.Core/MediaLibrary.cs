@@ -53,6 +53,14 @@ public sealed class MediaLibrary
         {
             foreach (var d in Directory.EnumerateDirectories(dir))
             {
+                // m8: skip reparse points (symlinks/junctions) — a cyclic junction or a link back
+                // into the scanned tree would otherwise be followed up to MaxDepth, multiplying the
+                // directory count (combinatorial blow-up) and duplicating tracks.
+                try
+                {
+                    if ((File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) continue;
+                }
+                catch (Exception e) when (e is UnauthorizedAccessException or IOException) { continue; }
                 string? name = null;
                 try { name = Path.GetFileName(d.TrimEnd(Path.DirectorySeparatorChar)); } catch { }
                 if (!string.IsNullOrEmpty(name)) dirs.Add((name!, d));
@@ -95,7 +103,11 @@ public sealed class MediaLibrary
             }
             else if (AudioFormats.IsAudio(name))
             {
-                tracks.Add(new FoundFile(path, TrackInfo.TitleFromName(name)));
+                // p19: defensive existence check — the directory branch above verifies
+                // Directory.Exists; callers currently pre-filter with File.Exists, but a phantom
+                // entry would otherwise linger until restart (LoadState drops missing files).
+                if (FileExists(path))
+                    tracks.Add(new FoundFile(path, TrackInfo.TitleFromName(name)));
             }
         }
         return new Resolved(tracks, folders, unresolved);
@@ -135,6 +147,17 @@ public sealed class MediaLibrary
             else
             {
                 string candidate = NormalizePath(loc);
+                if (!FileExists(candidate) && !Path.IsPathRooted(candidate))
+                {
+                    // m6: externally-created M3Us often carry relative entries; resolve them against
+                    // the playlist's own directory before the PathIndex suffix-match fallback.
+                    string? dir = Path.GetDirectoryName(path);
+                    if (!string.IsNullOrEmpty(dir))
+                    {
+                        string relative = Path.Combine(dir, candidate);
+                        if (FileExists(relative)) candidate = relative;
+                    }
+                }
                 if (FileExists(candidate))
                 {
                     tracks.Add(new FoundFile(candidate, entry.Title ?? TrackInfo.TitleFromName(candidate)));
