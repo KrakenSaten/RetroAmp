@@ -429,6 +429,17 @@ Owner mission: M2.1 playback corrections + M3 visualization renaissance. Details
   (window-opened ~0.6–0.85 s warm / ~3.7 s cold; post-show GPU shader compile
   2.1–2.3 s blocks UI — follow-ups recommended: shader disk cache,
   ReadyToRun). Full record: `docs/PERF_SYNC.md`.
+- Audit-fix round (task `t_6a0093b4`, 2026-12-28, commits `404109a` … `dad54f9`):
+  owner order «Rette feil» — corrected the 2026-12-28 codebase-audit findings.
+  M1 (the highest-value fix): natural-end auto-advance was dead (`WasapiOutput`
+  cleared `_hasItem` before raising `TrackEnded`, so the engine's `State == Ended`
+  guard could never fire) — reworked the output state machine (`_hasItem`/`_ended`
+  latch) so a natural end advances/skips/loops, and the gapless predictor now
+  signals open-failures (`PredictionFailed`) so an unplayable mid-playlist file
+  skips. Plus minors m1–m6, m8–m10 and zero-risk polish (p1–p6, p10, p11, p14,
+  p16, p17, p19); deferred m11/p7/p8/p9/p12/p13/p15/p18 with reasons. 5 new tests
+  (3 M1 regression + m5 + m6); suite 189 → 194 (Core 182 + Audio 12), 0W/0E.
+  Full per-finding record: `docs/AUDIT_FIXES.md`.
 - Next: owner live feel test of the perf/sync round (beat sync, startup, UI
   responsiveness — `docs/PERF_SYNC.md`) and owner visual acceptance of WP G
   (the three new originals) — the «is it the coolest?» gate is his. Remaining
