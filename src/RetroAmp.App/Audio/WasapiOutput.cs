@@ -1,5 +1,6 @@
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
+using RetroAmp.App.Ui;
 using RetroAmp.Core;
 
 namespace RetroAmp.App.Audio;
@@ -20,6 +21,7 @@ public sealed class WasapiOutput : IAudioOutput
 
     private volatile bool _hasItem;
     private volatile bool _expectStop; // Stop()/Clear() called deliberately; ignore the resulting event
+    private int _perfPolls;            // perf/sync M0: PERFLAT sampling cadence in PositionMs
 
     public event Action? TrackEnded;
     public event Action? TrackFailed;
@@ -50,6 +52,9 @@ public sealed class WasapiOutput : IAudioOutput
             .Build();
         _player.Init(_chain);
         _player.PlaybackStopped += OnPlaybackStopped;
+        if (PerfProbe.Enabled)
+            Diag.Log($"PERFDEVICE mix={_outputFormat.SampleRate}Hz/{_outputFormat.Channels}ch"
+                + $" latencyCfgMs={_player.LatencyMilliseconds} lowLatency={_player.LowLatencyActive}");
     }
 
     public OutputState State
@@ -71,6 +76,22 @@ public sealed class WasapiOutput : IAudioOutput
             // The UI polls this continuously; use it to deliver gapless advances to the engine.
             var advanced = _chain.TakeAdvancedTrack();
             if (advanced != null) TrackAdvanced?.Invoke(advanced);
+            // Perf/sync M0: sample the player's own latency tracking (~2/s) to decompose the
+            // handoff→heard offset. Gated; the UI poll path stays untouched when disabled.
+            if (PerfProbe.Enabled && ++_perfPolls % 120 == 0)
+            {
+                try
+                {
+                    Diag.Log($"PERFLAT currentMs={_player.CurrentLatency.TotalMilliseconds:F2}"
+                        + $" avgMs={_player.AverageLatency.TotalMilliseconds:F2}"
+                        + $" cfgMs={_player.LatencyMilliseconds}"
+                        + $" playerPos={_player.GetPosition()}");
+                }
+                catch (Exception ex)
+                {
+                    Diag.Log("PERFLAT query failed: " + ex.Message);
+                }
+            }
             return _chain.PositionMs;
         }
     }

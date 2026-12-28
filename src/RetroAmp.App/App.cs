@@ -14,6 +14,7 @@ public class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         Diag.Log($"framework initialized; lifetime={ApplicationLifetime?.GetType().Name ?? "null"}");
+        Diag.Stage("framework-initialized");
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow = new MainWindow();

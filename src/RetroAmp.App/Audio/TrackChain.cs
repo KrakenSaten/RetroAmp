@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using NAudio.Wave;
+using RetroAmp.App.Ui;
 using RetroAmp.Core;
 
 namespace RetroAmp.App.Audio;
@@ -298,6 +299,10 @@ internal sealed class TrackChain : IWaveProvider
                     long ptsMs = PositionOf(_current);
                     _tap.Write(MemoryMarshal.Cast<byte, float>(buffer[..read]), _outputFormat.Channels, ptsMs);
                     _tap.Position(ptsMs * 1000);
+                    // Perf/sync M0: handoff timeline (wall time, presentation position, block size)
+                    // for the audio→visualisation offset reconstruction. Instrumentation only.
+                    if (PerfProbe.Enabled)
+                        PerfProbe.Handoff(VisRenderer.NowNs(), ptsMs, read / _frameBytes);
                     return read;
                 }
 

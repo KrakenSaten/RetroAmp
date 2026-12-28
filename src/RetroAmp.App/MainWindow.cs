@@ -25,6 +25,7 @@ public class MainWindow : Window
 
     public MainWindow()
     {
+        Diag.Stage("mainwindow-ctor-start");
         Title = "RetroAmp";
         Width = 960;
         Height = 640;
@@ -72,6 +73,7 @@ public class MainWindow : Window
         _deck.TitleChanged += title =>
             Title = string.IsNullOrEmpty(title) ? "RetroAmp" : $"{title} - RetroAmp";
         Content = _deck;
+        Diag.Stage("services-ready");
 
         // Drag and drop from Explorer: files, folders and playlists. Avalonia only raises
         // drag events on elements that allow drops (DragDropDevice hit-tests and requires
@@ -88,7 +90,7 @@ public class MainWindow : Window
         // Media keys (play/pause/next/prev/stop) arrive as WM_APPCOMMAND on the HWND, not as key
         // events, so they need a window-proc subclass (attached once the platform handle exists).
         // The system-tray icon is attached at the same point (platform is ready after Opened).
-        Opened += (_, _) => { HookMediaKeys(vm); HookTray(vm); };
+        Opened += (_, _) => { Diag.Stage("window-opened"); HookMediaKeys(vm); HookTray(vm); };
 
         // Command-line files: add and play, like the original's ACTION_VIEW handling.
         var args = Environment.GetCommandLineArgs()

@@ -10,6 +10,7 @@ internal static class Program
     public static void Main(string[] args)
     {
         Diag.Log("Main entry; args=" + string.Join(",", args));
+        Diag.Stage("main-entry");
         BuildAvaloniaApp()
             .StartWithClassicDesktopLifetime(args);
         Diag.Log("classic desktop lifetime exited");

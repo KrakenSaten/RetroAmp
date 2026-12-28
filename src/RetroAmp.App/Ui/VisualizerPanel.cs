@@ -42,6 +42,11 @@ public sealed class VisualizerPanel : Control
     private int _pvLastPreset = int.MinValue; // last pushed preset state (IPresetVisualization)
     private bool _pvLastAuto;
     private IPresetVisualization? _pvSubscribed;   // guard: subscribe each preset visual once
+    private int _diagLastBeatCount; // perf/sync M0: beat-change detection for PERFBEAT logging
+    private bool _diagFirstTick;
+    private bool _diagLoopStarted;
+    private bool _diagFirstVisual;
+    private bool _diagFirstRender;    // perf/sync M0: one-shot "first visualization frame" stage
 
     public VisualizerPanel() : this(VisualizationRegistry.CreateBuiltIn(), initializeCursor: true) { }
 
@@ -112,18 +117,33 @@ public sealed class VisualizerPanel : Control
     {
         var analyzer = _analyzer;
         if (analyzer == null) { StopLoop(); return; }
+        bool perf = PerfProbe.Enabled;
+        long t0 = perf ? VisRenderer.NowNs() : 0;
         bool playing = State.PlayState == PlayState.Playing;
         long now = VisRenderer.NowNs();
         double dt = _lastTickNs == 0 ? 0.016 : Math.Clamp((now - _lastTickNs) / 1e9, 0.001, 0.1);
         _lastTickNs = now;
+        if (!_diagFirstTick) { _diagFirstTick = true; Diag.Stage("first-frame-tick"); }
 
+        long tAnalyzer = perf ? VisRenderer.NowNs() : 0;
         analyzer.Update(now, playing);
+        if (perf) PerfProbe.AnalyzerNs(VisRenderer.NowNs() - tAnalyzer);
         EnsureCurrentVisual();
+        if (perf && analyzer.BeatCount != _diagLastBeatCount)
+        {
+            _diagLastBeatCount = analyzer.BeatCount;
+            PerfProbe.Beat(analyzer.BeatCount, now);
+        }
 
         if (_current is IGpuVisualization gpu)
             BlitGpu(gpu, MakeFrame(analyzer, now, dt, playing));
 
         InvalidateVisual();
+        if (perf)
+        {
+            long tickTotal = VisRenderer.NowNs() - t0;
+            PerfProbe.TickDone(_currentMode, _current?.Name ?? "?", tickTotal);
+        }
         if (!playing && analyzer.Silent) StopLoop();
     }
 
@@ -137,7 +157,12 @@ public sealed class VisualizerPanel : Control
         bool playing = State.PlayState == PlayState.Playing;
         if (playing || !analyzer.Silent)
         {
-            if (!_running) { _running = true; _timer.Start(); }
+            if (!_running)
+            {
+                if (!_diagLoopStarted) { _diagLoopStarted = true; Diag.Stage("frame-loop-started"); }
+                _running = true;
+                _timer.Start();
+            }
         }
         else StopLoop();
     }
@@ -231,6 +256,7 @@ public sealed class VisualizerPanel : Control
             _current = fallback;
             _currentMode = 2;
         }
+        if (!_diagFirstVisual) { _diagFirstVisual = true; Diag.Stage("first-visual-ready"); }
     }
 
     /// <summary>Records a GPU visualization failure and decides the latch scope. The global
@@ -253,9 +279,16 @@ public sealed class VisualizerPanel : Control
     {
         try
         {
+            bool perf = PerfProbe.Enabled;
+            long t0 = perf ? VisRenderer.NowNs() : 0;
             gpu.RenderFrame(frame);
+            long t1 = perf ? VisRenderer.NowNs() : 0;
             int bw = gpu.FramebufferWidth, bh = gpu.FramebufferHeight;
-            if (bw <= 0 || bh <= 0) return;
+            if (bw <= 0 || bh <= 0)
+            {
+                if (perf) PerfProbe.GpuStages(t1 - t0, 0);
+                return;
+            }
             if (_bitmap == null || _bitmap.PixelSize.Width != bw || _bitmap.PixelSize.Height != bh)
             {
                 _bitmap?.Dispose();
@@ -269,6 +302,7 @@ public sealed class VisualizerPanel : Control
                     throw new InvalidOperationException($"Unexpected bitmap stride {locked.RowBytes} (expected {bw * 4}).");
                 gpu.ReadPixelsBgra(new Span<byte>((void*)locked.Address, locked.RowBytes * bh));
             }
+            if (perf) PerfProbe.GpuStages(t1 - t0, VisRenderer.NowNs() - t1);
         }
         catch (Exception ex)
         {
@@ -295,6 +329,9 @@ public sealed class VisualizerPanel : Control
 
     public override void Render(DrawingContext context)
     {
+        if (!_diagFirstRender) { _diagFirstRender = true; Diag.Stage("first-panel-render"); }
+        bool perfRender = PerfProbe.Enabled;
+        long tRender = perfRender ? VisRenderer.NowNs() : 0;
         var b = Bounds;
         double w = b.Width, h = b.Height;
         if (w < 16 || h < 16) { base.Render(context); return; }
@@ -323,8 +360,11 @@ public sealed class VisualizerPanel : Control
                 var current = _current;
                 if (current is ICpuVisualization cpu)
                 {
+                    bool perf = PerfProbe.Enabled;
+                    long t0 = perf ? VisRenderer.NowNs() : 0;
                     cpu.Render(context, new VisualizationFrame(analyzer, VisRenderer.NowNs(), 0.016,
                         iw, ih, State.PlayState == PlayState.Playing));
+                    if (perf) PerfProbe.CpuDrawNs(VisRenderer.NowNs() - t0);
                 }
                 else if (current is IGpuVisualization && _bitmap != null)
                 {
@@ -342,5 +382,6 @@ public sealed class VisualizerPanel : Control
         context.DrawText(lt, new Point(0, -2));
 
         base.Render(context);
+        if (perfRender) PerfProbe.PanelRenderNs(VisRenderer.NowNs() - tRender);
     }
 }
