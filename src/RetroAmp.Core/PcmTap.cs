@@ -9,9 +9,10 @@ namespace RetroAmp.Core;
 /// reads from the UI thread.
 ///
 /// The data is the app's own decoded audio — no microphone involved. Because frames are tapped as
-/// they are handed to the output device they run slightly ahead of what is heard; <see cref="Read"/>
+/// they are handed to the output device they run ahead of what is heard; <see cref="Read"/>
 /// therefore looks up the frames matching the output's actual playback position, exactly like the
-/// Android original does with the AudioSink position.
+/// Android original does with the AudioSink position. <see cref="OutputLatencyUs"/> back-compensates
+/// the device's handoff→heard latency so the window ends at the true heard position (perf/sync M1).
 /// </summary>
 public sealed class PcmTap : IAudioTap
 {
@@ -47,6 +48,15 @@ public sealed class PcmTap : IAudioTap
 
     /// <summary>False when the audio format cannot be tapped; the visualisation then shows "no signal".</summary>
     public bool Supported { get; private set; } = true;
+
+    /// <summary>
+    /// Output latency compensation in microseconds: the delay between a frame being handed to the
+    /// output device and it being heard. The heard-position estimate subtracts it so the analysis
+    /// window ends at the true heard position (Android AudioSink parity). 0 = no compensation (the
+    /// estimate ends at the handoff side). Set by the audio output from the measured device
+    /// latency — see WasapiOutput.OutputLatencyCompensationUs.
+    /// </summary>
+    public long OutputLatencyUs { get; set; }
 
     /// <summary>Called by the output thread when a track starts (or its format changes).</summary>
     public void Configure(int sampleRate, int channels)
@@ -133,7 +143,12 @@ public sealed class PcmTap : IAudioTap
             if (playing)
             {
                 long elapsedUs = (_clockNs() - _posWallNs) / 1000;
-                heardUs += Math.Clamp(elapsedUs, 0, 120_000);
+                // Back-compensate the output latency (perf/sync M1): the window must end where the
+                // listener actually is, not where the device was fed. The 120 ms clamp bounds the
+                // wall-clock extrapolation between position updates; when Position updates stall the
+                // estimate freezes (conservative), and when the compensation exceeds the data before
+                // the anchor the existing first<0 guard degrades gracefully to "no data".
+                heardUs += Math.Clamp(elapsedUs, 0, 120_000) - OutputLatencyUs;
             }
             long end = _anchorFrame + (heardUs - _anchorUs) * _rate / 1_000_000;
             long first = end - count;

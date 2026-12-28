@@ -295,14 +295,18 @@ internal sealed class TrackChain : IWaveProvider
                 int read = _current.Source.Read(buffer);
                 if (read > 0)
                 {
+                    // Tap anchor = the block's FIRST frame (PcmTap.Write contract): capture the
+                    // position before consuming, then advance. The handoff probe keeps the
+                    // block-END position for continuity with the M0 correlator (its carrier
+                    // search expects block-end pts).
+                    long ptsStartMs = PositionOf(_current);
                     _current.ConsumedFrames += read / _frameBytes;
-                    long ptsMs = PositionOf(_current);
-                    _tap.Write(MemoryMarshal.Cast<byte, float>(buffer[..read]), _outputFormat.Channels, ptsMs);
-                    _tap.Position(ptsMs * 1000);
+                    _tap.Write(MemoryMarshal.Cast<byte, float>(buffer[..read]), _outputFormat.Channels, ptsStartMs);
+                    _tap.Position(ptsStartMs * 1000);
                     // Perf/sync M0: handoff timeline (wall time, presentation position, block size)
                     // for the audio→visualisation offset reconstruction. Instrumentation only.
                     if (PerfProbe.Enabled)
-                        PerfProbe.Handoff(VisRenderer.NowNs(), ptsMs, read / _frameBytes);
+                        PerfProbe.Handoff(VisRenderer.NowNs(), PositionOf(_current), read / _frameBytes);
                     return read;
                 }
 

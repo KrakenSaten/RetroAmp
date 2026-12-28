@@ -185,4 +185,105 @@ public class PcmTapTest
         Assert.Equal(-1f, r[0]);  // right of frame 0, clamped
         Assert.Equal(-0.5f, r[1]);
     }
+
+    // ---- perf/sync M1: output-latency compensation (PcmTap.OutputLatencyUs) ----
+
+    [Fact]
+    public void LatencyCompensationShiftsTheWindowToTheHeardPosition()
+    {
+        var clock = new Clock();
+        var tap = new PcmTap(clock.Now);
+        tap.Configure(44100, 2);
+        tap.Write(RampFrames(10000), 2, ptsMs: 0);
+        tap.Position(0); // anchor: frame 0 at 0 us, wall clock 0
+        tap.OutputLatencyUs = 50_000; // 50 ms handoff→heard latency
+
+        // +100 ms heard: uncompensated the window would end at frame 4410 (handoff side);
+        // compensated it ends at the true heard position 100 - 50 = 50 ms -> frame 2205.
+        clock.Ns = 100_000_000L;
+        var l = new float[100];
+        var r = new float[100];
+        Assert.True(tap.Read(l, r, true));
+        Assert.Equal(2105 / 32768f, l[0], 5);  // window [2105, 2205)
+        Assert.Equal(2204 / 32768f, l[99], 5);
+    }
+
+    [Fact]
+    public void LatencyCompensationReadsDataWrittenBeforeTheCurrentAnchor()
+    {
+        var clock = new Clock();
+        var tap = new PcmTap(clock.Now);
+        tap.Configure(44100, 2);
+        tap.Write(RampFrames(10000), 2, ptsMs: 0);   // block A: frames 0..9999 at 0..226 ms
+        tap.Position(0);
+        tap.Write(RampFrames(10000), 2, ptsMs: 226); // block B: anchor moves to frame 10000 @ 226 ms
+        tap.Position(226_000);
+        tap.OutputLatencyUs = 200_000; // 200 ms
+
+        // +50 ms heard: 226 + 50 - 200 = 76 ms -> end = 10000 + (76-226)*44.1 = 3385,
+        // window [3285, 3385) — inside block A: the compensation must read pre-anchor ring data.
+        clock.Ns = 50_000_000L;
+        var l = new float[100];
+        var r = new float[100];
+        Assert.True(tap.Read(l, r, true));
+        Assert.Equal(3285 / 32768f, l[0], 5);
+        Assert.Equal(3384 / 32768f, l[99], 5);
+    }
+
+    [Fact]
+    public void LatencyCompensationIsIgnoredWhenPaused()
+    {
+        var clock = new Clock();
+        var tap = new PcmTap(clock.Now);
+        tap.Configure(44100, 2);
+        tap.Write(RampFrames(10000), 2, ptsMs: 0);
+        tap.Position(200_000); // heard 200 ms -> end frame 8820, window [7820, 8820)
+        tap.OutputLatencyUs = 200_000;
+
+        clock.Ns = 50_000_000L; // wall time advances, but paused: no extrapolation, no compensation
+        var l = new float[100];
+        var r = new float[100];
+        Assert.True(tap.Read(l, r, playing: false));
+        Assert.Equal(8720 / 32768f, l[0], 5); // window [8720, 8820)
+    }
+
+    [Fact]
+    public void LatencyCompensationCombinesWithTheHeardAdvanceClamp()
+    {
+        var clock = new Clock();
+        var tap = new PcmTap(clock.Now);
+        tap.Configure(44100, 2);
+        tap.Write(RampFrames(10000), 2, ptsMs: 0);
+        tap.Position(0);
+        tap.Write(RampFrames(10000), 2, ptsMs: 226);
+        tap.Position(226_000);
+        tap.OutputLatencyUs = 200_000;
+
+        // +300 ms elapsed clamps to 120 ms BEFORE the compensation: heard = 226 + 120 - 200 =
+        // 146 ms -> end = 10000 + (146-226)*44.1 = 6472, window [6372, 6472).
+        clock.Ns = 300_000_000L;
+        var l = new float[100];
+        var r = new float[100];
+        Assert.True(tap.Read(l, r, true));
+        Assert.Equal(6372 / 32768f, l[0], 5);
+        Assert.Equal(6471 / 32768f, l[99], 5);
+    }
+
+    [Fact]
+    public void LatencyLargerThanAvailableDataDegradesGracefully()
+    {
+        var clock = new Clock();
+        var tap = new PcmTap(clock.Now);
+        tap.Configure(44100, 2);
+        tap.Write(RampFrames(100), 2, ptsMs: 0); // only 100 frames before the anchor
+        tap.Position(0);
+        tap.OutputLatencyUs = 200_000;
+
+        // heard = 10 - 200 = -190 ms -> first < 0: the guard returns "no data" (visualisation
+        // decays) instead of reading out of range or throwing.
+        clock.Ns = 10_000_000L;
+        var l = new float[100];
+        var r = new float[100];
+        Assert.False(tap.Read(l, r, true));
+    }
 }

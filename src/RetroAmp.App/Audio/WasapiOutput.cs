@@ -12,6 +12,17 @@ namespace RetroAmp.App.Audio;
 /// </summary>
 public sealed class WasapiOutput : IAudioOutput
 {
+    /// <summary>
+    /// Heard-position latency compensation (µs) for the PCM tap (perf/sync M1). NAudio does not
+    /// expose the live device-buffer fill of its internal client, so this is the M0-measured
+    /// handoff→heard latency on the owner's device: loopback calibration (synthetic bursts at
+    /// known times, recorded from the device output, 95 s run) gave median 205.1 ms with a
+    /// p5–p95 of 204.4–205.7 ms — configured latency 200 ms plus ~5 ms margin. Derivation, the
+    /// capture-side uncertainty band and the post-fix verification: task t_b0d71d2d completion
+    /// record (docs/PERF_SYNC.md).
+    /// </summary>
+    private const long OutputLatencyCompensationUs = 205_000;
+
     private readonly MMDeviceEnumerator _enumerator;
     private readonly MMDevice _device;
     private readonly WasapiPlayer _player;
@@ -44,6 +55,7 @@ public sealed class WasapiOutput : IAudioOutput
         }
 
         _chain = new TrackChain(_tap, _outputFormat);
+        _tap.OutputLatencyUs = OutputLatencyCompensationUs;
         _player = new WasapiPlayerBuilder()
             .WithDevice(_device)
             .WithSharedMode()
