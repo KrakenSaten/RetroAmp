@@ -440,8 +440,31 @@ Owner mission: M2.1 playback corrections + M3 visualization renaissance. Details
   p16, p17, p19); deferred m11/p7/p8/p9/p12/p13/p15/p18 with reasons. 5 new tests
   (3 M1 regression + m5 + m6); suite 189 → 194 (Core 182 + Audio 12), 0W/0E.
   Full per-finding record: `docs/AUDIT_FIXES.md`.
+- Resize-freeze fix (task `t_7cf25311`, 2026-12-28): owner live test — dragging
+  the window resize froze the GPU visualizations ~5 s before resuming. Root
+  cause (Director trace, verified in code before implementing):
+  `VisualizerPanel.EnsureCurrentVisual` re-Initializes the GPU visual on every
+  resize tick, and each GPU wrapper's `Initialize` recompiled BOTH HLSL shaders
+  per call (constant, size-independent sources) on the UI thread — measured
+  15 ms–2.9 s per resize tick by shader complexity (a Liquid Chromium drag of
+  4 resizes blocked 11.6 s). Fix: shaders, pipeline, vertex/uniform buffers,
+  layout and resource set are created once and cached; a resize rebuilds only
+  the size-dependent surfaces (render target, staging texture, framebuffer);
+  disposal split (`DisposeSurface` = resize path, `DisposeAll` = Shutdown /
+  Dispose). Same pattern applied identically to all five D3D11 wrappers — the
+  brief named four, but AURORA carries the identical defect and the owner's
+  report covers all GPU Original modes. Post-fix measured: resize Initialize
+  0.0–2.0 ms per visual (Liquid Chromium drag 11,644 ms → 0.7 ms); rendered
+  output unchanged — 48/48 probe PNGs byte-identical pre/post fix, resize
+  round-trip pixels identical for all five visuals (the cached pipeline stays
+  valid across framebuffers of any size — Veldrid/D3D11, probe-verified),
+  full-frame verdicts PASS. Suite 194/194, 0W/0E. No regression test added:
+  no clean seam exists without a GpuBackend testability refactor (out of
+  scope) — verification = probe evidence + the owner's live resize test.
 - Next: owner live feel test of the perf/sync round (beat sync, startup, UI
-  responsiveness — `docs/PERF_SYNC.md`) and owner visual acceptance of WP G
+  responsiveness — `docs/PERF_SYNC.md`), owner live re-test of the resize
+  fix (drag-resize in a GPU mode must resume immediately, no freeze), and
+  owner visual acceptance of WP G
   (the three new originals) — the «is it the coolest?» gate is his. Remaining
   mission work packages: WP H (Retro Classics), WP I (Visualization Studio),
   WP K (performance campaign) per the mission plan. The Heritage track
