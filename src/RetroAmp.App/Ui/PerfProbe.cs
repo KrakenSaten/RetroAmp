@@ -46,7 +46,17 @@ internal static class PerfProbe
         long now = VisRenderer.NowNs();
         if (_prevDoneNs != 0)
         {
-            _periods[_ringPos] = now - _prevDoneNs;
+            long periodNs = now - _prevDoneNs;
+            _periods[_ringPos] = periodNs;
+            double periodMs = periodNs / 1_000_000.0;
+            if (periodMs > 100)
+            {
+                // Spike attribution: the period-max spikes (130-230 ms) appear in every mode,
+                // CPU and GPU alike — record GC generation counts + working set at the spike.
+                Diag.Log($"PERFSPIKE period={periodMs:F1}ms gc0={GC.CollectionCount(0)}"
+                    + $" gc1={GC.CollectionCount(1)} gc2={GC.CollectionCount(2)}"
+                    + $" ws={System.Diagnostics.Process.GetCurrentProcess().WorkingSet64 / (1024 * 1024)}MB");
+            }
         }
         _totals[_ringPos] = tickTotalNs;
         _ringPos = (_ringPos + 1) % RingCapacity;
