@@ -413,10 +413,27 @@ Owner mission: M2.1 playback corrections + M3 visualization renaissance. Details
   state byte-identical. Visual QC locked at stylized-premium acceptability;
   owner visual acceptance is the final gate. Commits `527e708` + `ca524e9`.
   Full record: `docs/M3_EXECUTION.md` §WP G.
-- Next: owner visual acceptance of WP G (the three new originals) — the
-  «is it the coolest?» gate is his. Remaining mission work packages: WP H
-  (Retro Classics), WP I (Visualization Studio), WP K (performance campaign)
-  per the mission plan. The Heritage track (MilkDrop/projectM) is PARKED per
-  owner decision 2026-12-26 — WP D + option (d) stay verified, no further
-  work.
+- Perf/sync round (task `t_b0d71d2d`, 2026-12-28, commits `777d0cc` +
+  `03a285b` + record commit): owner-reported symptom cluster — vis lags
+  music, slow startup, laggy UI — measured, root-caused, sync fixed. M0:
+  opt-in instrumentation (`RETROAMP_PERF=1` PerfProbe + Diag startup stages +
+  loopback calibration harness) + full baseline (startup stages cold/warm,
+  all 9 modes tick stats, audio→vis sync offset). M1: `PcmTap.OutputLatencyUs`
+  back-compensates the measured 205 ms handoff→heard latency + tap-anchor fix
+  — beat detection went from 183 ms BEFORE the audible onset to 18 ms AFTER
+  (|median| ≤ 50 ms target met, no drift, 5 new PcmTap tests; suite
+  189/189). M2: UI-thread saturation hypothesis rejected by measurement
+  (handler p95 ≤ 4.2 ms = 4× headroom, overruns 0–0.1%); GPU period gap
+  (~8 ms, non-handler, not bitmap-size) + rare non-GC spikes characterized —
+  no frame-loop changes, rationale recorded. M3: startup floor measured
+  (window-opened ~0.6–0.85 s warm / ~3.7 s cold; post-show GPU shader compile
+  2.1–2.3 s blocks UI — follow-ups recommended: shader disk cache,
+  ReadyToRun). Full record: `docs/PERF_SYNC.md`.
+- Next: owner live feel test of the perf/sync round (beat sync, startup, UI
+  responsiveness — `docs/PERF_SYNC.md`) and owner visual acceptance of WP G
+  (the three new originals) — the «is it the coolest?» gate is his. Remaining
+  mission work packages: WP H (Retro Classics), WP I (Visualization Studio),
+  WP K (performance campaign) per the mission plan. The Heritage track
+  (MilkDrop/projectM) is PARKED per owner decision 2026-12-26 — WP D +
+  option (d) stay verified, no further work.
 
