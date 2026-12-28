@@ -85,6 +85,28 @@ public class MediaLibraryTest : IDisposable
     }
 
     [Fact]
+    public void ImportM3uResolvesRelativeEntriesAgainstPlaylistDirectory()
+    {
+        // m6: an externally-created M3U sitting next to its own music with a relative entry. The
+        // file is in the playlist's own directory (and in no known folder), so it can only resolve
+        // by resolving the relative entry against the playlist's directory — before the PathIndex
+        // suffix-match fallback. Without the fix the entry is reported unresolved.
+        string dir = Path.Combine(_root, "playlists");
+        Directory.CreateDirectory(dir);
+        string song = Path.Combine(dir, "m6song.mp3");
+        File.WriteAllText(song, "x");
+        string m3u = Path.Combine(dir, "list.m3u");
+        File.WriteAllText(m3u, "#EXTM3U\r\n#EXTINF:215,M6 Song\r\nm6song.mp3\r\n");
+
+        PathIndex<FoundFile>? index = null;
+        var imported = new MediaLibrary().ImportM3u(m3u, Array.Empty<string>(), ref index);
+
+        Assert.Single(imported.Tracks);
+        Assert.Equal(song, imported.Tracks[0].Path);
+        Assert.Equal(0, imported.Unresolved);
+    }
+
+    [Fact]
     public void ImportM3uCountsUnresolvedAndSkipsStreams()
     {
         string m3u = WriteFile("playlist.m3u",
