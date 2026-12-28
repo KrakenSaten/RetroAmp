@@ -31,7 +31,10 @@ public sealed class WasapiOutput : IAudioOutput
     private readonly WaveFormat _outputFormat;
 
     private volatile bool _hasItem;
-    private volatile bool _expectStop; // Stop()/Clear() called deliberately; ignore the resulting event
+    /// <summary>Latches a natural track end so the engine's posted OnTrackEnded still sees
+    /// <see cref="OutputState.Ended"/> after _hasItem is cleared (M1). Cleared by Open/Stop/
+    /// Clear — a deliberate stop or a new item must never be auto-advanced.</summary>
+    private volatile bool _ended;
     private int _perfPolls;            // perf/sync M0: PERFLAT sampling cadence in PositionMs
 
     public event Action? TrackEnded;
@@ -43,36 +46,87 @@ public sealed class WasapiOutput : IAudioOutput
     public WasapiOutput()
     {
         _enumerator = new MMDeviceEnumerator();
+        MMDevice? device = null;
+        WasapiPlayer? player = null;
+        try
+        {
+            device = AcquireRenderDevice();
+            using (var client = device.CreateAudioClient())
+            {
+                var mix = client.MixFormat;
+                _outputFormat = FloatFormat(Math.Max(1, mix.SampleRate), Math.Max(1, mix.Channels));
+            }
+
+            var chain = new TrackChain(_tap, _outputFormat);
+            chain.PredictionFailed += OnPredictionFailed;
+            _tap.OutputLatencyUs = OutputLatencyCompensationUs;
+            player = new WasapiPlayerBuilder()
+                .WithDevice(device)
+                .WithSharedMode()
+                .WithEventSync()
+                .WithLatency(200)
+                .Build();
+            player.Init(chain);
+            player.PlaybackStopped += OnPlaybackStopped;
+            _device = device;
+            _chain = chain;
+            _player = player;
+            if (PerfProbe.Enabled)
+                Diag.Log($"PERFDEVICE mix={_outputFormat.SampleRate}Hz/{_outputFormat.Channels}ch"
+                    + $" latencyCfgMs={_player.LatencyMilliseconds} lowLatency={_player.LowLatencyActive}");
+        }
+        catch
+        {
+            // p5: dispose everything acquired before rethrowing — MainWindow falls back to
+            // NullOutput, and a leaked enumerator/device would outlive the failed attempt.
+            try { player?.Dispose(); } catch (Exception) { }
+            try { device?.Dispose(); } catch (Exception) { }
+            try { _enumerator.Dispose(); } catch (Exception) { }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// m3: the user's default render endpoint, with an enumeration fallback for machines with no
+    /// default set (or a COM hiccup). The old code took devices[0]: enumeration order is not
+    /// guaranteed to place the default device first, so audio could land on the wrong endpoint of
+    /// a multi-output machine (HDMI + headphones, virtual cables) with no UI indication.
+    /// </summary>
+    private MMDevice AcquireRenderDevice()
+    {
+        try
+        {
+            var def = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            if (def != null) return def;
+            Diag.Log("No default render endpoint; falling back to device enumeration");
+        }
+        catch (Exception ex)
+        {
+            Diag.Log("Default render endpoint unavailable (" + ex.Message + "); falling back to enumeration");
+        }
         var devices = _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
         if (devices.Count == 0)
             throw new InvalidOperationException("No active audio output device found");
-        _device = devices[0];
-
-        using (var client = _device.CreateAudioClient())
-        {
-            var mix = client.MixFormat;
-            _outputFormat = FloatFormat(Math.Max(1, mix.SampleRate), Math.Max(1, mix.Channels));
-        }
-
-        _chain = new TrackChain(_tap, _outputFormat);
-        _tap.OutputLatencyUs = OutputLatencyCompensationUs;
-        _player = new WasapiPlayerBuilder()
-            .WithDevice(_device)
-            .WithSharedMode()
-            .WithEventSync()
-            .WithLatency(200)
-            .Build();
-        _player.Init(_chain);
-        _player.PlaybackStopped += OnPlaybackStopped;
-        if (PerfProbe.Enabled)
-            Diag.Log($"PERFDEVICE mix={_outputFormat.SampleRate}Hz/{_outputFormat.Channels}ch"
-                + $" latencyCfgMs={_player.LatencyMilliseconds} lowLatency={_player.LowLatencyActive}");
+        return devices[0];
     }
+
+    /// <summary>
+    /// M1: the predicted next track could not be opened. Surface it (diagnostics) rather than let
+    /// the old code swallow it silently. The engine's skip loop engages when the current track ends
+    /// naturally (TrackEnded -> advance -> Open fails -> TrackFailed -> skip), so a good current
+    /// track keeps playing to its end instead of being cut short by an immediate skip.
+    /// </summary>
+    private void OnPredictionFailed(Track track)
+        => Diag.Log($"WasapiOutput: predicted next track {track.Id} '{track.Title}' is unplayable; will skip when the current track ends");
 
     public OutputState State
     {
         get
         {
+            // The ended latch survives _hasItem being cleared: the engine's OnTrackEnded runs
+            // posted on the UI thread and re-reads State there, after the stop event has been
+            // handled (M1 — without the latch the State == Ended guard could never be true).
+            if (_ended) return OutputState.Ended;
             if (!_hasItem) return OutputState.Idle;
             return _player.PlaybackState == PlaybackState.Stopped ? OutputState.Ended : OutputState.Ready;
         }
@@ -127,6 +181,7 @@ public sealed class WasapiOutput : IAudioOutput
         Diag.Log($"Open track {track.Id} '{track.Title}' at '{track.Location}' vol={volume:F2}");
         try
         {
+            _ended = false; // a new item supersedes any latched natural end
             _chain.SetTrack(track, track.Location);
             _hasItem = true;
             _player.Volume = Math.Clamp(volume, 0f, 1f);
@@ -144,9 +199,13 @@ public sealed class WasapiOutput : IAudioOutput
 
     public void Clear()
     {
-        _expectStop = true;
-        _player.Stop();
+        // _hasItem/_ended are cleared BEFORE the player stops: a deliberate stop must never be
+        // reported as a natural end or a failure, whatever order NAudio raises its event in
+        // (m1 — this replaces the stale one-shot _expectStop flag, which Stop()+Clear() pairs
+        // could leave armed and which then swallowed the next natural track end).
         _hasItem = false;
+        _ended = false;
+        _player.Stop();
         _chain.ClearTrack();
         _tap.Discontinuity();
     }
@@ -171,9 +230,11 @@ public sealed class WasapiOutput : IAudioOutput
 
     public void Stop()
     {
-        _expectStop = true;
-        _player.Stop();
+        // Same ordering as Clear(): clear the item/latch before stopping so the resulting event
+        // is recognised as a deliberate stop (m1).
         _hasItem = false;
+        _ended = false;
+        _player.Stop();
         _chain.ClearTrack();
         _tap.Discontinuity();
     }
@@ -194,20 +255,30 @@ public sealed class WasapiOutput : IAudioOutput
 
     private void OnPlaybackStopped(object? sender, StoppedEventArgs e)
     {
-        if (_expectStop)
+        // A deliberate Stop()/Clear() clears _hasItem before stopping the player, so an event
+        // that arrives with no item is the aftermath of a deliberate stop — swallow it rather
+        // than reporting a natural end or failure (m1: replaces the stale one-shot _expectStop
+        // flag, which a Stop()+Clear() pair could leave armed and which then swallowed the next
+        // natural track end).
+        if (!_hasItem)
         {
-            _expectStop = false;
             Diag.Log("PlaybackStopped (expected stop)");
             return;
         }
         _hasItem = false;
         if (e.Exception != null)
         {
+            _ended = false; // a decode failure is not a natural end
             Diag.Log("PlaybackStopped with exception: " + e.Exception);
             TrackFailed?.Invoke();
         }
         else
         {
+            // Latch the natural end BEFORE raising TrackEnded: the engine's OnTrackEnded is
+            // posted to the UI thread and re-reads State there, after _hasItem is cleared.
+            // Without the latch the State == Ended guard could never be true and the natural
+            // end would never advance (M1). Open/Stop/Clear clear the latch.
+            _ended = true;
             Diag.Log("PlaybackStopped (end of track)");
             TrackEnded?.Invoke();
         }
@@ -219,9 +290,10 @@ public sealed class WasapiOutput : IAudioOutput
 
     public void Dispose()
     {
-        _expectStop = true;
+        _hasItem = false; // swallow any PlaybackStopped raised during teardown
         try { _player.PlaybackStopped -= OnPlaybackStopped; } catch (Exception) { }
         try { _player.Dispose(); } catch (Exception) { }
+        _chain.PredictionFailed -= OnPredictionFailed;
         _chain.ClearTrack();
         try { _device.Dispose(); } catch (Exception) { }
         try { _enumerator.Dispose(); } catch (Exception) { }

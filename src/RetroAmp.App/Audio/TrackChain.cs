@@ -260,11 +260,23 @@ internal sealed class TrackChain : IWaveProvider
         }
     }
 
+    /// <summary>
+    /// Raised when the predicted next track could not be opened (M1): the failure is surfaced
+    /// instead of swallowed, so it is never silent. The engine's skip loop engages when the
+    /// current track ends naturally (TrackEnded -> advance -> Open fails -> TrackFailed -> skip),
+    /// which keeps a good current track playing to its end instead of cutting it short.
+    /// </summary>
+    public event Action<Track>? PredictionFailed;
+
     public int Read(Span<byte> buffer)
     {
-        lock (_lock)
+        while (true)
         {
-            while (true)
+            // --- Phase 1 (lock): decide whether to predict the next track. The decision captures
+            // validation tokens (the current stream reference + the seek generation) that phase 2
+            // uses to publish safely after the open.
+            PendingPrediction? pending = null;
+            lock (_lock)
             {
                 if (_current == null) return 0;
 
@@ -281,16 +293,47 @@ internal sealed class TrackChain : IWaveProvider
                         catch (Exception) { next = null; }
 
                         if (next != null && next.Id != _current.Track.Id)
-                        {
-                            try { _prefetch = OpenStream(next, next.Location); }
-                            catch (Exception) { _predictionDone = true; } // bad file: stop predicting
-                        }
+                            pending = new PendingPrediction(next, _current, _seekGeneration);
                         else
-                        {
                             _predictionDone = true; // nothing follows
-                        }
                     }
                 }
+            }
+
+            // --- Phase 2 (no lock): open the predicted track. The open does real file I/O (open +
+            // Media Foundation init + resampler setup — 10-150 ms on ARM64 with a cold cache), and
+            // holding _lock across it would stall the UI threads that poll PositionMs through the
+            // same lock at ~30 Hz — exactly at the gapless handoff, the most perceptually sensitive
+            // moment (m2). The result is published under the lock only if the chain still expects
+            // this prediction (same current stream, no seek since); a superseded open is dropped.
+            if (pending != null)
+            {
+                var pred = pending.Value; // non-nullable local: member access is not lifted on Nullable<T>
+                try
+                {
+                    var opened = OpenStream(pred.Entry, pred.Entry.Location);
+                    lock (_lock)
+                    {
+                        if (_current == pred.Current && _seekGeneration == pred.Generation && _prefetch == null)
+                            _prefetch = opened;
+                        else
+                            opened.Dispose(); // superseded (track change, clear or seek): drop it
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // The predicted file is unplayable: surface it (M1) instead of swallowing it,
+                    // and stop predicting for the current track.
+                    Diag.Log($"TrackChain prediction failed for track {pred.Entry.Id} '{pred.Entry.Location}': {ex.Message}");
+                    PredictionFailed?.Invoke(pred.Entry);
+                    lock (_lock) _predictionDone = true;
+                }
+            }
+
+            // --- Phase 3 (lock): read the current block, or promote a prepared next track.
+            lock (_lock)
+            {
+                if (_current == null) return 0;
 
                 int read = _current.Source.Read(buffer);
                 if (read > 0)
@@ -325,6 +368,23 @@ internal sealed class TrackChain : IWaveProvider
                 return 0; // true end -> the player stops -> TrackEnded
             }
         }
+    }
+
+    /// <summary>Validation tokens for a prediction opened outside the lock (m2): the publish is
+    /// accepted only while the current stream is still the one predicted from and no seek has
+    /// superseded the prediction window.</summary>
+    private readonly struct PendingPrediction
+    {
+        public PendingPrediction(Track entry, TrackStream current, int generation)
+        {
+            Entry = entry;
+            Current = current;
+            Generation = generation;
+        }
+
+        public Track Entry { get; }
+        public TrackStream Current { get; }
+        public int Generation { get; }
     }
 
     /// <summary>Opens one track as float32 at the output rate/channels: MF reader -> resample -> adapt.</summary>
