@@ -39,6 +39,7 @@ public sealed class WasapiOutput : IAudioOutput
 
     public event Action? TrackEnded;
     public event Action? TrackFailed;
+    public event Action? MediaOpened;
     public event Action<Track>? TrackAdvanced;
 
     public IAudioTap Tap => _tap;
@@ -187,6 +188,9 @@ public sealed class WasapiOutput : IAudioOutput
             _player.Volume = Math.Clamp(volume, 0f, 1f);
             _player.Play();
             Diag.Log($"Open ok; player state={_player.PlaybackState}");
+            // m5: the track opened and is ready — let the engine reset its failure counter and
+            // pick up the duration. Raised on the success path only (a failure raises TrackFailed).
+            MediaOpened?.Invoke();
         }
         catch (Exception ex)
         {

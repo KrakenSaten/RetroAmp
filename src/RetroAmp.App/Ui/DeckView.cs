@@ -168,7 +168,8 @@ public sealed class DeckView : Panel
         {
             Fill = RetroColors.Brush(RetroColors.VolumeFill),
             ValueFunc = () => engine.State.Volume,
-            OnScrub = f => engine.SetVolume(f, true),
+            // m4: scrub updates the live volume without a per-move settings write; commit persists.
+            OnScrub = f => engine.SetVolume(f, true, persist: false),
             OnCommit = f => engine.SetVolume(f, true),
         };
 

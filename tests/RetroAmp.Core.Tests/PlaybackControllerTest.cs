@@ -29,11 +29,13 @@ public class PlaybackControllerTest : IDisposable
 
         public event Action? TrackEnded;
         public event Action? TrackFailed;
+        public event Action? MediaOpened; // declared to satisfy IAudioOutput; the fake does not raise it (see RaiseMediaOpened)
         public event Action<Track>? TrackAdvanced;
 
         public void SetTrackPredictor(Func<Track?>? predictor) { Predictor = predictor; }
         public Func<Track?>? Predictor { get; set; }
         public void RaiseAdvanced(Track track) => TrackAdvanced?.Invoke(track);
+        public void RaiseMediaOpened() => MediaOpened?.Invoke();
 
         public void Open(Track track, float volume)
         {
@@ -61,6 +63,14 @@ public class PlaybackControllerTest : IDisposable
     {
         public long? ReadDurationMs(string path) => 187_000;
         public NowPlaying ReadInfo(string path, long trackId) => new(trackId, null, "Artist", "Album", 320);
+    }
+
+    /// <summary>A probe that finds nothing: keeps track durations null so the ScanDurations probe
+    /// cannot mask the MediaOpened duration pickup under test (m5).</summary>
+    private sealed class NullMetadata : IMetadataReader
+    {
+        public long? ReadDurationMs(string path) => null;
+        public NowPlaying ReadInfo(string path, long trackId) => new(trackId, null, null, null, 0);
     }
 
     private readonly string _dir;
@@ -191,6 +201,39 @@ public class PlaybackControllerTest : IDisposable
         _output.RaiseFailed();
         WaitUntil(() => _engine.State.Current == 1);
         Assert.Contains("KAN IKKE SPILLE AV", _engine.State.Message ?? "");
+    }
+
+    [Fact]
+    public void MediaOpenedPicksUpDurationReportedByTheOutput()
+    {
+        // m5: NotifyMediaOpened is wired to the output's MediaOpened success signal. A probe that
+        // finds nothing (NullMetadata) keeps track durations null, so the duration pickup can only
+        // come from the MediaOpened signal — isolating the wiring. (NotifyMediaOpened's other half
+        // is the _failures counter reset; the skip-vs-hard-stop outcomes converge under the fake,
+        // so that half is verified by inspection rather than a cheap assertion.)
+        string dir = Path.Combine(Path.GetTempPath(), "retroamp-m5-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var store = new PlaylistStore(dir);
+            var output = new FakeOutput();
+            using var engine = new PlaybackController(output, new NullMetadata(), store);
+
+            string trackPath = Path.Combine(dir, "a.mp3");
+            File.WriteAllText(trackPath, "not really audio");
+            engine.AddPaths(new[] { trackPath }, PlaybackController.AddMode.Never);
+            WaitUntil(() => engine.State.Tracks.Count == 1);
+            engine.Play(0);
+            WaitUntil(() => engine.State.Current == 0);
+            Assert.Null(engine.State.Tracks[0].DurationMs); // the probe found nothing
+
+            output.RaiseMediaOpened(); // the output reports the track ready with its duration
+            WaitUntil(() => engine.State.Tracks[0].DurationMs == 187_000);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
     }
 
     [Fact]

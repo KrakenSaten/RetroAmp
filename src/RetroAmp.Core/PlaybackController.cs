@@ -53,7 +53,12 @@ public interface IAudioOutput : IDisposable
     int SampleRate { get; }
     int Channels { get; }
 
-    /// <summary>Prepares and starts the track from the beginning at the given volume.</summary>
+    /// <summary>
+    /// Prepares and starts the track from the beginning at the given volume. Implementations signal
+    /// an open failure through <see cref="TrackFailed"/> rather than throwing (WasapiOutput catches
+    /// internally and reports via TrackFailed); the engine's Play keeps a defensive catch purely as
+    /// a backstop for unexpected throws, so the normal failure path is TrackFailed, not an exception.
+    /// </summary>
     void Open(Track track, float volume);
     void Clear();
     void Resume();
@@ -73,6 +78,12 @@ public interface IAudioOutput : IDisposable
     event Action? TrackEnded;
     /// <summary>Fired when the track could not be opened or decoded.</summary>
     event Action? TrackFailed;
+    /// <summary>
+    /// Fired when a track has been opened and is ready (m5): the engine resets its consecutive-
+    /// failure counter and picks up any newly known duration. Raised by the output's success path,
+    /// never on failure (a failure raises <see cref="TrackFailed"/> instead).
+    /// </summary>
+    event Action? MediaOpened;
     /// <summary>
     /// Fired when the chain gaplessly advanced to the next track (the output is already playing it);
     /// the engine only syncs its state to this.
@@ -135,6 +146,7 @@ public sealed class PlaybackController : IDisposable
         _output.TrackEnded += OnTrackEnded;
         _output.TrackFailed += OnTrackFailed;
         _output.TrackAdvanced += OnTrackAdvanced;
+        _output.MediaOpened += OnMediaOpened; // m5: reset the failure counter + pick up duration on a successful open
         // Gapless preparation: the output chain asks the engine what comes next before the
         // current track runs out, and opens that track ahead of time.
         _output.SetTrackPredictor(PredictNextTrack);
@@ -204,6 +216,9 @@ public sealed class PlaybackController : IDisposable
         }
         catch (Exception e)
         {
+            // p1: defensive backstop only. The production IAudioOutput.Open reports a bad track via
+            // TrackFailed (it does not throw — see the interface contract), so the normal bad-file
+            // path is OnTrackFailed -> skip; this catch fires only on an unexpected throw.
             _output.Stop();
             _output.Clear();
             ShowMessage(Strings.MsgError(e.Message));
@@ -371,13 +386,18 @@ public sealed class PlaybackController : IDisposable
         _output.SeekTo(Math.Clamp(_output.PositionMs + seconds * 1000L, 0L, endMs));
     }
 
-    public void SetVolume(float value, bool announce)
+    public void SetVolume(float value, bool announce, bool persist = true)
     {
         float v = Math.Clamp(value, 0f, 1f);
         _output.Volume = v;
         Update(s => s with { Volume = v });
         if (announce) ShowMessage(Strings.MsgVolume((int)Math.Round(v * 100)));
-        SaveSettings();
+        // m4: a volume drag fires this on every pointer move. Persisting each move meant dozens of
+        // synchronous settings.json writes per second on the UI thread. The scrub path passes
+        // persist:false (the knob/LCD still update live via Update+announce); the commit path and
+        // the wheel/keyboard changes persist. Dispose->SaveNow flushes the final volume on exit, so
+        // a scrub that was never committed (e.g. capture lost) is not lost.
+        if (persist) SaveSettings();
     }
 
     public void ChangeVolume(float delta) => SetVolume(_state.Volume + delta, announce: true);
@@ -405,6 +425,10 @@ public sealed class PlaybackController : IDisposable
         SyncPlayState();
     });
 
+    // m5: the output raised MediaOpened (a track opened and is ready) — reset the consecutive-
+    // failure counter and pick up any newly known duration. Posted so it runs on the UI thread.
+    private void OnMediaOpened() => Post(NotifyMediaOpened);
+
     private void OnTrackFailed() => Post(() =>
     {
         var s = _state;
@@ -415,8 +439,10 @@ public sealed class PlaybackController : IDisposable
         ShowMessage(Strings.MsgCannotPlay(title));
     });
 
-    /// <summary>Called by the app layer when the output reports the track ready (STATE_READY): resets the
-    /// failure counter and picks up a newly known duration.</summary>
+    /// <summary>Called when the output reports a track opened and is ready (via the
+    /// <see cref="IAudioOutput.MediaOpened"/> event, m5): resets the consecutive-failure counter so
+    /// scattered bad files cannot accumulate towards a hard stop, and picks up a newly known
+    /// duration for the current track.</summary>
     public void NotifyMediaOpened()
     {
         _failures = 0;
@@ -700,6 +726,7 @@ public sealed class PlaybackController : IDisposable
         _output.TrackEnded -= OnTrackEnded;
         _output.TrackFailed -= OnTrackFailed;
         _output.TrackAdvanced -= OnTrackAdvanced;
+        _output.MediaOpened -= OnMediaOpened;
         _output.SetTrackPredictor(null);
         _output.Dispose();
     }

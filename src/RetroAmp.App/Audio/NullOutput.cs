@@ -24,6 +24,7 @@ public sealed class NullOutput : IAudioOutput
 #pragma warning disable CS0067 // Interface events that a silent output never raises.
     public event Action? TrackEnded;
     public event Action? TrackFailed;
+    public event Action? MediaOpened;
     public event Action<Track>? TrackAdvanced;
 #pragma warning restore CS0067
 
