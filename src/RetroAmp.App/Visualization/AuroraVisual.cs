@@ -128,7 +128,17 @@ float4 PSMain(VSOut i) : SV_Target
         _backend ??= GpuBackend.Acquire(); // throws GpuUnavailableException when no D3D11 device
         if (_pipeline != null && _w == w && _h == h) return; // already sized
 
-        DisposeSurface();
+        // Resize vs first init: only the size-dependent surfaces are rebuilt on a resize. The
+        // shaders, pipeline, buffers, layout and resource set are size-independent and cached —
+        // recompiling HLSL on every resize tick froze the UI for seconds (owner bug report
+        // 2026-12-28). The pipeline's output format is constant, so one pipeline stays valid
+        // across framebuffers of any size (Veldrid/D3D11).
+        // NOTE: Aurora carries the identical defect to the four WP F/G wrappers named in the
+        // task brief; the owner's report covers all GPU Original modes, so the fix is applied
+        // here too with the same pattern.
+        bool firstInit = _pipeline == null;
+        if (firstInit) DisposeAll(); // also clears any partial state from a failed earlier init
+        else DisposeSurface();       // resize: drop only the old-sized surfaces
         _w = w;
         _h = h;
 
@@ -138,6 +148,8 @@ float4 PSMain(VSOut i) : SV_Target
         _staging = f.CreateTexture(new TextureDescription((uint)_w, (uint)_h, 1, 1, 1,
             PixelFormat.B8_G8_R8_A8_UNorm, TextureUsage.Staging, TextureType.Texture2D));
         _fb = f.CreateFramebuffer(new FramebufferDescription(null, new[] { _rt }));
+
+        if (!firstInit) return; // cached shaders/pipeline/buffers are size-independent — reuse
 
         _vs = _backend.CompileShader(ShaderStages.Vertex, VsSource, "VSMain");
         _ps = _backend.CompileShader(ShaderStages.Fragment, PsSource, "PSMain");
@@ -253,7 +265,7 @@ float4 PSMain(VSOut i) : SV_Target
         src.CopyTo(destination);
     }
 
-    public void Shutdown() => DisposeSurface();
+    public void Shutdown() => DisposeAll();
 
     public void Dispose()
     {
@@ -261,12 +273,24 @@ float4 PSMain(VSOut i) : SV_Target
         GC.SuppressFinalize(this);
     }
 
+    /// <summary>
+    /// Resize path: dispose ONLY the size-dependent resources (render target, staging texture,
+    /// framebuffer). The cached size-independent resources (shaders, pipeline, buffers, layout,
+    /// resource set) survive across resizes — see <see cref="Initialize"/>.
+    /// </summary>
     private void DisposeSurface()
     {
-        _pipeline?.Dispose(); _pipeline = null;
         _fb?.Dispose(); _fb = null;
         _rt?.Dispose(); _rt = null;
         _staging?.Dispose(); _staging = null;
+    }
+
+    /// <summary>Full teardown (Shutdown/Dispose): everything including the cached
+    /// size-independent resources, so a later Initialize starts from scratch.</summary>
+    private void DisposeAll()
+    {
+        DisposeSurface();
+        _pipeline?.Dispose(); _pipeline = null;
         _vb?.Dispose(); _vb = null;
         _uniforms?.Dispose(); _uniforms = null;
         _resourceSet?.Dispose(); _resourceSet = null;
