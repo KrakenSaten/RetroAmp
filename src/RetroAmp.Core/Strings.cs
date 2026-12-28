@@ -101,6 +101,9 @@ public static class Strings
     public static string MsgQueued(int count) => $"I KØ: {count} SPOR";
     public static string MsgCannotPlay(string title) => $"KAN IKKE SPILLE AV: {title}";
     public static string MsgError(string detail) => $"FEIL: {detail}";
+    // Windows-only addition (m9): the Android reference always has an audio output, so this
+    // condition has no ported string. Surfaced once at startup when no WASAPI render device exists.
+    public const string MsgNoAudioDevice = "NO LYDENHET — KAN IKKE SPILLE AV";
     public const string MsgScanning = "LESER MAPPE…";
     public static string MsgAdded(int count) => $"LA TIL {count} SPOR";
     public const string MsgNoneFound = "FANT INGEN LYDFILER";

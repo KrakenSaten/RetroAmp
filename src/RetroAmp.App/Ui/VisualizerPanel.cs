@@ -117,6 +117,15 @@ public sealed class VisualizerPanel : Control
     {
         var analyzer = _analyzer;
         if (analyzer == null) { StopLoop(); return; }
+        // m10: don't render into an invisible surface. While the window is minimised the frame loop
+        // idles (analysis, GPU render and blit are all skipped) and resumes on restore. There is no
+        // top-level in the test seam, so this never gates there.
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel is Window w && w.WindowState == WindowState.Minimized)
+        {
+            _lastTickNs = VisRenderer.NowNs(); // avoid a dt spike on the first frame after restore
+            return;
+        }
         bool perf = PerfProbe.Enabled;
         long t0 = perf ? VisRenderer.NowNs() : 0;
         bool playing = State.PlayState == PlayState.Playing;

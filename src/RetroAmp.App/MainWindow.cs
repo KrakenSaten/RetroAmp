@@ -38,6 +38,7 @@ public class MainWindow : Window
         // Services: store + output (with a no-device fallback) + engine + view model.
         var store = new PlaylistStore();
         IAudioOutput output;
+        bool noAudioDevice = false;
         try
         {
             output = new WasapiOutput();
@@ -46,8 +47,13 @@ public class MainWindow : Window
         {
             Diag.Log("No audio output device: " + ex.Message);
             output = new NullOutput();
+            noAudioDevice = true;
         }
         _engine = new PlaybackController(output, new NaudioMetadataReader(), store);
+        // m9: surface the missing-device condition once. NullOutput.Open is a no-op, so playback
+        // does not walk the playlist flashing a per-track error; the LCD shows this until
+        // MessageUntil (generous duration so it is still visible after the window opens).
+        if (noAudioDevice) _engine.ShowMessage(Strings.MsgNoAudioDevice, 6000);
         var vm = new MainViewModel(_engine);
         _deck = new DeckView(_engine, vm);
         _deck.OpenFiles = () =>

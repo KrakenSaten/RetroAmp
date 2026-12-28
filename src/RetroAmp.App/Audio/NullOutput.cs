@@ -3,9 +3,10 @@ using RetroAmp.Core;
 namespace RetroAmp.App.Audio;
 
 /// <summary>
-/// Fallback output used when the machine has no active audio render device: the UI still runs and
-/// every attempt to play reports failure through the engine's normal error path (LCD message),
-/// so the user sees why nothing is heard instead of a crash.
+/// Fallback output used when the machine has no active audio render device: the UI still runs.
+/// It can never play, so Open is a no-op — raising TrackFailed per attempt would make the engine
+/// walk the whole playlist flashing one error per track. MainWindow surfaces the no-audio-device
+/// condition once at startup instead (m9).
 /// </summary>
 public sealed class NullOutput : IAudioOutput
 {
@@ -28,7 +29,7 @@ public sealed class NullOutput : IAudioOutput
     public event Action<Track>? TrackAdvanced;
 #pragma warning restore CS0067
 
-    public void Open(Track track, float volume) => TrackFailed?.Invoke();
+    public void Open(Track track, float volume) { } // m9: no-op — see the class remarks
     public void Clear() { }
     public void Resume() { }
     public void Pause() { }
